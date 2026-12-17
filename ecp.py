@@ -1131,7 +1131,7 @@ def build_export(
                 rows.append(orow)
 
     out = io.StringIO()
-    writer = csv.writer(out, delimiter=",", quotechar='"', quoting=csv.QUOTE_MINIMAL, lineterminator="\r\n")
+    writer = csv.writer(out, delimiter=";", quotechar='"', quoting=csv.QUOTE_MINIMAL, lineterminator="\r\n")
     writer.writerow(columns)
     writer.writerows(rows)
     data = out.getvalue().encode("utf-8-sig")

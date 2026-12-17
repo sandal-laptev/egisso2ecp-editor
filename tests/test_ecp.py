@@ -163,7 +163,7 @@ def test_validation_and_csv_export():
     data, meta = ecp.build_export(job)
     assert data.startswith(b"\xef\xbb\xbf")
     assert meta["records"] == 1
-    table = list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
+    table = list(csv.reader(io.StringIO(data.decode("utf-8-sig")), delimiter=";"))
     columns = schema["columns"]
     assert table[0] == columns
     assert len(table[0]) == 107
@@ -269,7 +269,7 @@ def test_web_flow_three_stages():
 
     r = client.get(f"/export?id={rid}&format=csv")
     assert r.status_code == 200
-    table = list(csv.reader(io.StringIO(r.data.decode("utf-8-sig"))))
+    table = list(csv.reader(io.StringIO(r.data.decode("utf-8-sig")), delimiter=";"))
     assert len(table) == 5
     assert table[1][0] == "12345"
 

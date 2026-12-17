@@ -69,3 +69,15 @@ systemd: `systemctl status egisso2ecp-editor` (порт 8088).
 ```bash
 python3 -m pytest -q
 ```
+
+## Запуск в Docker
+
+```bash
+docker compose build
+docker compose up -d
+```
+
+Приложение слушает `8088`; данные формирования, журналы, снимки и бэкапы
+хранятся в `./data` (смонтирован в `/app/data`).
+Порт на хосте можно переопределить: `EGISSO2ECP_HOST_PORT=18088 docker compose up -d`.
+Если системный сервис уже занимает 8088, задайте другой порт или остановите сервис.

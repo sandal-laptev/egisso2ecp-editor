@@ -1,0 +1,14 @@
+services:
+  egisso2ecp-editor:
+    build: .
+    image: egisso2ecp-editor:local
+    container_name: egisso2ecp-editor
+    ports:
+      - "${EGISSO2ECP_HOST_PORT:-8088}:8088"
+    environment:
+      EGISSO2ECP_SECRET: "${EGISSO2ECP_SECRET:-egisso2ecp-local-secret}"
+      WEBFIOSPLIT_ECP_STORE: /app/data/ecp_store.json
+    user: "${EGISSO2ECP_UID:-1000}:${EGISSO2ECP_GID:-1000}"
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

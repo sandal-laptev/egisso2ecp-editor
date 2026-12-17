@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}egisso2ecp-editor{% endblock %}</title>
+  <script>try{if(localStorage.getItem('egisso_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script>try{if(localStorage.getItem('egisso_sidebar_collapsed')==='1')document.documentElement.classList.add('sidebar-collapsed');}catch(e){}</script>
 </head>
@@ -15,6 +16,10 @@
         <span class="brand-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 5v10l-8 5-8-5V7z"/><path d="M12 2v20M4 7l8 5 8-5"/></svg></span>
         <span class="nav-label">egisso2ecp</span>
       </a>
+      <button class="sidebar-theme" id="theme-toggle" type="button" aria-label="Тёмная тема" title="Тёмная тема">
+        <svg class="theme-icon theme-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.6 6.6 0 0 0 9.8 9.8z"/></svg>
+        <svg class="theme-icon theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+      </button>
       <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Свернуть меню" title="Свернуть меню">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
       </button>
@@ -196,6 +201,25 @@
 })();
 </script>
 
+<script>
+(function () {
+  var btn = document.getElementById("theme-toggle");
+  if (!btn) return;
+  function apply(theme) {
+    if (theme === "dark") document.documentElement.setAttribute("data-theme", "dark");
+    else document.documentElement.removeAttribute("data-theme");
+    try { localStorage.setItem("egisso_theme", theme); } catch (e) {}
+    var dark = theme === "dark";
+    btn.setAttribute("title", dark ? "Светлая тема" : "Тёмная тема");
+    btn.setAttribute("aria-label", dark ? "Светлая тема" : "Тёмная тема");
+  }
+  function current() {
+    return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+  }
+  apply(current());
+  btn.addEventListener("click", function () { apply(current() === "dark" ? "light" : "dark"); });
+})();
+</script>
 <button class="docs-drawer-tab" id="docs-drawer-tab" type="button" title="Документация">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1-2-2V5z"/><path d="M8 3v18"/></svg>
   <span>Документация</span>

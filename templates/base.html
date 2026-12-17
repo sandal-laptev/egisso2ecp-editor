@@ -295,7 +295,10 @@
   }
   tab.addEventListener('click', function () { openDocs(); });
   document.querySelectorAll('[data-doc-slug]').forEach(function (btn) {
-    btn.addEventListener('click', function () { openDocs(btn.dataset.docSlug); });
+    btn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      openDocs(btn.dataset.docSlug);
+    });
   });
   if (close) close.addEventListener('click', closeDocs);
   if (backdrop) backdrop.addEventListener('click', closeDocs);

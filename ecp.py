@@ -333,6 +333,32 @@ def parse_date(value) -> str:
     return text
 
 
+def parse_datetime(value) -> str:
+    """Приводит дату/дату-время из выгрузки к формату ГГГГ-ММ-ДДTЧЧ:ММ:СС."""
+    text = clean_cell(value)
+    if not text:
+        return ""
+    # уже ISO: 2025-08-18T19:16:54 / 2025-08-18 19:16 / 2025-08-18
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$", text)
+    if m:
+        hh = int(m.group(4) or 0)
+        mm = int(m.group(5) or 0)
+        ss = int(m.group(6) or 0)
+        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}T{hh:02d}:{mm:02d}:{ss:02d}"
+    # 18.08.2025 19:16:54 / 18-08-2025 19:16 / 18/08/2025 19:16
+    m = re.match(
+        r"^(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$",
+        text,
+    )
+    if m:
+        dd, mo, yyyy = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        hh = int(m.group(4) or 0)
+        mm = int(m.group(5) or 0)
+        ss = int(m.group(6) or 0)
+        return f"{yyyy:04d}-{mo:02d}-{dd:02d}T{hh:02d}:{mm:02d}:{ss:02d}"
+    return ""
+
+
 def split_fio(value) -> tuple[str, str, str]:
     text = re.sub(r"\s+", " ", clean_cell(value)).strip()
     if not text:
@@ -424,6 +450,9 @@ def make_job(source_name: str, rows: list[dict[str, str]]) -> dict:
             "Решение_Получатель_ФИО_Отчество": middle,
             "Решение_РеквизитыРешения_ДатаРешения": parse_date(
                 _get(row, "Дата решения")
+            ),
+            "Решение_РеквизитыРешения_ТехническиеДатаВремя": parse_datetime(
+                _get(row, "Дата загрузки")
             ),
             "Решение_СведенияОНазначении_ПризнакИсторическихДанных": "true",
         }

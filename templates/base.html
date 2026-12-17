@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}egisso2ecp-editor{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='ecp.css') }}">
+  <script>try{if(localStorage.getItem('egisso_sidebar_collapsed')==='1')document.documentElement.classList.add('sidebar-collapsed');}catch(e){}</script>
+</head>
+<body class="{% if request.args.get('embed') == '1' %}embed-mode{% endif %}">
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-top">
+      <a class="brand" href="{{ url_for('ecp_upload') }}" title="egisso2ecp-editor">
+        <span class="brand-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 5v10l-8 5-8-5V7z"/><path d="M12 2v20M4 7l8 5 8-5"/></svg></span>
+        <span class="nav-label">egisso2ecp</span>
+      </a>
+      <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Свернуть меню" title="Свернуть меню">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
+      </button>
+    </div>
+    <form class="formation-switch" method="post" action="{{ url_for('formation_switch') }}">
+      <label for="formation-select" class="nav-label">Формирование</label>
+      <select id="formation-select" name="formation_id" onchange="this.form.submit()">
+        {% for f in formations %}
+        <option value="{{ f.id }}" {% if current_formation and f.id == current_formation.id %}selected{% endif %}>{{ f.title }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    <nav class="sidebar-nav">
+      {% for key, label, endpoint in stages %}
+      <a class="sidebar-link {% if active == key %}active{% endif %}" href="{{ url_for(endpoint) }}" title="{{ label }}">
+        <span class="nav-icon">{% if key == 'upload' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>{% elif key == 'edit' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>{% else %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 7-7"/><path d="M21 12a9 9 0 1 1-5-8"/></svg>{% endif %}</span>
+        <span class="nav-label">{{ label }}</span>
+      </a>
+      {% endfor %}
+      <a class="sidebar-link {% if active == 'common' %}active{% endif %}" href="{{ url_for('ecp_common') }}" title="Общие данные">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="#fff"/><circle cx="16" cy="12" r="2" fill="#fff"/><circle cx="10" cy="18" r="2" fill="#fff"/></svg></span>
+        <span class="nav-label">Общие данные</span>
+      </a>
+      <div class="sidebar-divider" role="separator"></div>
+      <a class="sidebar-link {% if active == 'formations' %}active{% endif %}" href="{{ url_for('formations_page') }}" title="Формирования">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 16l9 5 9-5"/></svg></span>
+        <span class="nav-label">Формирования</span>
+      </a>
+      <a class="sidebar-link {% if active == 'classifiers' %}active{% endif %}" href="{{ url_for('classifiers_page') }}" title="Классификаторы">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg></span>
+        <span class="nav-label">Классификаторы</span>
+      </a>
+    </nav>
+  </aside>
+  <div class="app-main">
+    <main class="{% block main_class %}{% endblock %}">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+<script>
+(function () {
+  function closeAll(except) {
+    document.querySelectorAll('.combo-menu').forEach(function (m) {
+      if (m !== except) m.hidden = true;
+    });
+  }
+  function selectItem(field, item) {
+    var hidden = field.querySelector('input[type=hidden]');
+    var input = field.querySelector('.combo-input');
+    if (hidden) hidden.value = item.value;
+    if (input) input.value = item.label || item.value;
+    var menu = field.querySelector('.combo-menu');
+    if (menu) menu.hidden = true;
+  }
+  function showMenu(field, items) {
+    var menu = field.querySelector('.combo-menu');
+    if (!menu) return;
+    menu.innerHTML = '';
+    if (!items.length) { menu.hidden = true; return; }
+    items.forEach(function (it) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'combo-item';
+      btn.textContent = it.label || it.value;
+      btn.dataset.value = it.value;
+      btn.addEventListener('mousedown', function (e) {
+        e.preventDefault();
+        selectItem(field, it);
+      });
+      menu.appendChild(btn);
+    });
+    menu.hidden = false;
+  }
+  function fetchItems(input, q) {
+    var field = input.closest('[data-classifier-combo]');
+    var url = input.dataset.classifierUrl;
+    if (url && input.dataset.allowed) url += '&allowed=' + encodeURIComponent(input.dataset.allowed);
+    if (!field || !url) return;
+    fetch(url + '&q=' + encodeURIComponent(q))
+      .then(function (r) { return r.json(); })
+      .then(function (items) { showMenu(field, items); })
+      .catch(function () {});
+  }
+  var timers = new WeakMap();
+  document.addEventListener('focusin', function (e) {
+    var input = e.target;
+    if (!input.matches || !input.matches('.combo-input')) return;
+    closeAll();
+    fetchItems(input, input.value.trim());
+  });
+  document.addEventListener('input', function (e) {
+    var input = e.target;
+    if (!input.matches || !input.matches('.combo-input')) return;
+    var field = input.closest('[data-classifier-combo]');
+    var hidden = field ? field.querySelector('input[type=hidden]') : null;
+    if (hidden) hidden.value = '';
+    clearTimeout(timers.get(input));
+    timers.set(input, setTimeout(function () { fetchItems(input, input.value.trim()); }, 200));
+  });
+  document.addEventListener('keydown', function (e) {
+    var input = e.target;
+    if (!input.matches || !input.matches('.combo-input')) return;
+    var field = input.closest('[data-classifier-combo]');
+    var menu = field ? field.querySelector('.combo-menu') : null;
+    if (!menu || menu.hidden) return;
+    var items = Array.prototype.slice.call(menu.querySelectorAll('.combo-item'));
+    if (!items.length) return;
+    var idx = items.findIndex(function (el) { return el.classList.contains('active'); });
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (idx >= 0) items[idx].classList.remove('active');
+      idx = e.key === 'ArrowDown' ? Math.min(items.length - 1, idx + 1) : Math.max(0, idx - 1);
+      items[idx].classList.add('active');
+      items[idx].scrollIntoView({block: 'nearest'});
+    } else if (e.key === 'Enter' && idx >= 0) {
+      e.preventDefault();
+      items[idx].dispatchEvent(new MouseEvent('mousedown'));
+    } else if (e.key === 'Escape') {
+      menu.hidden = true;
+    }
+  });
+  document.addEventListener('focusout', function (e) {
+    var input = e.target;
+    if (!input.matches || !input.matches('.combo-input')) return;
+    var field = input.closest('[data-classifier-combo]');
+    if (!field) return;
+    var hidden = field.querySelector('input[type=hidden]');
+    setTimeout(function () {
+      var menu = field.querySelector('.combo-menu');
+      if (menu) menu.hidden = true;
+      var text = input.value.trim();
+      if (!hidden.value && text) {
+        var u = input.dataset.classifierUrl;
+        if (input.dataset.allowed) u += '&allowed=' + encodeURIComponent(input.dataset.allowed);
+        fetch(u + '&q=' + encodeURIComponent(text))
+          .then(function (r) { return r.json(); })
+          .then(function (items) {
+            var hit = items.find(function (it) { return it.value === text || it.label === text; });
+            if (hit) { hidden.value = hit.value; input.value = hit.label || hit.value; }
+            else { hidden.value = text; }
+          })
+          .catch(function () {});
+      }
+    }, 150);
+  });
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest || !e.target.closest('[data-classifier-combo]')) closeAll();
+  });
+})();
+</script>
+<script>
+(function () {
+  var btn = document.getElementById('sidebar-toggle');
+  if (!btn) return;
+  btn.addEventListener('click', function () {
+    var collapsed = document.documentElement.classList.toggle('sidebar-collapsed');
+    try { localStorage.setItem('egisso_sidebar_collapsed', collapsed ? '1' : '0'); } catch (e) {}
+    var label = collapsed ? 'Развернуть меню' : 'Свернуть меню';
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('title', label);
+  });
+})();
+</script>
+
+<button class="docs-drawer-tab" id="docs-drawer-tab" type="button" title="Документация">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1-2-2V5z"/><path d="M8 3v18"/></svg>
+  <span>Документация</span>
+</button>
+<div class="docs-backdrop" id="docs-backdrop"></div>
+<aside class="docs-drawer" id="docs-drawer" aria-hidden="true">
+  <div class="docs-drawer-head">
+    <strong>Документация</strong>
+    <button type="button" class="docs-drawer-close" id="docs-drawer-close" aria-label="Закрыть" title="Закрыть">✕</button>
+  </div>
+  <iframe id="docs-frame" data-src="{{ url_for('docs_index', embed='1') }}" title="Документация"></iframe>
+</aside>
+<button class="export-drawer-tab" id="export-drawer-tab" type="button" title="Журнал формирования">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></svg>
+  <span>Журнал ({{ export_journal|length }})</span>
+</button>
+<div class="export-backdrop" id="export-backdrop"></div>
+<aside class="export-drawer" id="export-drawer" aria-hidden="true">
+  <div class="docs-drawer-head">
+    <strong id="export-drawer-title">Журнал формирования «{{ current_formation.title }}»</strong>
+    <button type="button" class="docs-drawer-close" id="export-drawer-close" aria-label="Закрыть" title="Закрыть">✕</button>
+  </div>
+  <div class="export-drawer-body" id="export-drawer-body">
+    {% if export_journal %}
+    <ul class="export-journal-list">
+      {% for e in export_journal %}
+      <li>
+        <div class="export-head">
+          <strong>{{ e.at|replace('T', ' ') }}</strong>
+        </div>
+        <div>{{ e.text }}</div>
+        {% if e.details %}
+        <div class="export-labels">{{ e.details }}</div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">Событий по этому формированию ещё не было.</p>
+    {% endif %}
+  </div>
+</aside>
+<script>
+(function () {
+  var drawer = document.getElementById("export-drawer");
+  var tab = document.getElementById("export-drawer-tab");
+  var close = document.getElementById("export-drawer-close");
+  var backdrop = document.getElementById("export-backdrop");
+  if (!drawer || !tab) return;
+  window.openJournalDrawer = function () {
+    drawer.classList.add("open");
+    backdrop.classList.add("open");
+    drawer.setAttribute("aria-hidden", "false");
+  };
+  function open() { window.openJournalDrawer(); }
+  function closeDrawer() {
+    drawer.classList.remove("open");
+    backdrop.classList.remove("open");
+    drawer.setAttribute("aria-hidden", "true");
+  }
+  tab.addEventListener("click", open);
+  if (close) close.addEventListener("click", closeDrawer);
+  if (backdrop) backdrop.addEventListener("click", closeDrawer);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && drawer.classList.contains("open")) closeDrawer();
+  });
+})();
+</script>
+<script>
+(function () {
+  var drawer = document.getElementById('docs-drawer');
+  var tab = document.getElementById('docs-drawer-tab');
+  var close = document.getElementById('docs-drawer-close');
+  var backdrop = document.getElementById('docs-backdrop');
+  var frame = document.getElementById('docs-frame');
+  if (!drawer || !tab) return;
+  var docsPageTpl = "{{ url_for('docs_page', slug='__SLUG__', embed='1') }}";
+  function openDocs(slug) {
+    if (frame) {
+      if (slug) {
+        var parts = slug.split('#');
+        var url = docsPageTpl.replace('__SLUG__', encodeURIComponent(parts[0]));
+        if (parts[1]) url += '#' + parts[1];
+        frame.src = url;
+      } else if (!frame.src) {
+        frame.src = frame.dataset.src;
+      }
+    }
+    drawer.classList.add('open');
+    backdrop.classList.add('open');
+    drawer.setAttribute('aria-hidden', 'false');
+  }
+  function closeDocs() {
+    drawer.classList.remove('open');
+    backdrop.classList.remove('open');
+    drawer.setAttribute('aria-hidden', 'true');
+  }
+  tab.addEventListener('click', function () { openDocs(); });
+  document.querySelectorAll('[data-doc-slug]').forEach(function (btn) {
+    btn.addEventListener('click', function () { openDocs(btn.dataset.docSlug); });
+  });
+  if (close) close.addEventListener('click', closeDocs);
+  if (backdrop) backdrop.addEventListener('click', closeDocs);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && drawer.classList.contains('open')) closeDocs();
+  });
+})();
+</script>
+</body>
+</html>

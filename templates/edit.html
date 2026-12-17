@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}2. Редактирование — egisso2ecp-editor{% endblock %}
+{% block content %}
+{% if added is not none %}
+<div class="alert ok">Загрузка обработана: добавлено {{ added }}, обновлено {{ updated }}. Заполните общие данные и недостающие поля.</div>
+{% endif %}
+
+<div class="ecp-top">
+  <span class="muted">Записей: {{ total_records }} · с ошибками: {{ total_bad }}</span>
+  <a class="button" href="{{ url_for('ecp_common') }}">Общие данные по МСЗ(П)</a>
+  <a class="button" href="{{ url_for('ecp_validation') }}">Проверка и выгрузка →</a>
+</div>
+
+{% for g in groups %}
+<section class="group-card" id="group-{{ g.code }}">
+  <div class="group-head">
+    <h2>МСЗ(П), код ЛМСЗ: {{ g.code }}</h2>
+    <span class="muted">вид: {{ g.kind_label }} · полей: {{ g.profile.total_fields }} · обязательных: {{ g.profile.total_required }} · записей: {{ g.records|length }}</span>
+  </div>
+  {% if not g.kind %}
+  <p class="muted">Вид МСЗ(П) не выбран — набор полей и проверки не определены. <a href="{{ url_for('ecp_common') }}#group-{{ g.code }}">Заполнить в общих данных</a>.</p>
+  {% endif %}
+
+  <div class="table-wrap records-wrap"><table class="ecp-table records-table">
+    <thead>
+      <tr>
+        <th>Получатель</th>
+        <th>СНИЛС</th>
+        <th>Дата решения</th>
+        <th>Период</th>
+        <th>Заполнено</th>
+        <th>Проверка</th>
+        <th>Пакет</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in g.records %}
+      <tr>
+        <td data-label="Получатель">{{ r.label }}</td>
+        <td data-label="СНИЛС">{{ r.snils }}</td>
+        <td data-label="Дата решения">{{ r.date }}</td>
+        <td data-label="Период">{{ r.date_from }}{% if r.date_to %} — {{ r.date_to }}{% endif %}</td>
+        <td data-label="Заполнено">
+          <span class="muted">обяз. {{ r.progress.filled_required }}/{{ r.progress.total_required }} · полей {{ r.progress.filled_fields }}/{{ r.progress.total_fields }}</span>
+        </td>
+        <td data-label="Проверка">
+          {% if r.errors %}
+          <span class="badge-err">ошибок: {{ r.errors }}</span>
+          {% else %}
+          <span class="badge-ok">ок</span>
+          {% endif %}
+        </td>
+        <td data-label="Пакет">
+          {% if r.package_total > 1 %}
+          <span class="badge-ok" title="Исходный пакет {{ r.package }}">в пакете: {{ r.package_total }}</span>
+          {% if r.siblings_bad %}<br><span class="badge-err">соседей с ошибками: {{ r.siblings_bad }}</span>{% endif %}
+          {% else %}<span class="muted">—</span>{% endif %}
+        </td>
+        <td data-label=""><a href="{{ url_for('ecp_record_page', rid=r.id) }}">Открыть</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% else %}
+<p class="muted">Пока нет записей. <a href="{{ url_for('ecp_upload') }}">Загрузить выгрузку</a>.</p>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Проверка исходных пакетов — egisso2ecp-editor{% endblock %}
+{% block content %}
+<h1>Подтвердите выгрузку</h1>
+{% if gaps %}
+<h2>Не все записи исходного пакета в выгрузке</h2>
+<p class="lead">Выбрана только часть записей из исходных пакетов ЕГИССО. Соседние записи останутся в хранилище и не попадут в этот файл.</p>
+{% for g in gaps %}
+<div class="group-card">
+  <div class="group-head">
+    <h2>Пакет <code>{{ g.package }}</code></h2>
+    <span class="muted">всего {{ g.total }} · выбрано {{ g.selected }} · не войдёт {{ g.skipped }}</span>
+  </div>
+  <p class="muted">Не войдут: {{ g.skipped_labels|join(', ') }}</p>
+</div>
+{% endfor %}
+{% endif %}
+
+{% if repeats %}
+<h2>Повторная выгрузка без изменений</h2>
+<p class="lead">Эти записи уже выгружались, и с тех пор не менялись. Повторная выгрузка создаст новый пакет с теми же решениями.</p>
+<div class="group-card">
+  <div class="group-head">
+    <h2>Записей: {{ repeats|length }}</h2>
+  </div>
+  <ul>
+    {% for r in repeats %}
+    <li>{{ r.label }} — выгружено {{ r.at }}{% if r.package_id %} (пакет {{ r.package_id }}){% endif %}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<form method="get" action="{{ url_for('ecp_export') }}">
+  <input type="hidden" name="format" value="{{ fmt }}">
+  {% if group %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
+  {% for rid in ids %}<input type="hidden" name="id" value="{{ rid }}">{% endfor %}
+  {% if need_partial %}<input type="hidden" name="confirm_partial" value="1">{% endif %}
+  {% if need_repeat %}<input type="hidden" name="confirm_repeat" value="1">{% endif %}
+  <div class="ecp-top">
+    <button type="submit" class="primary">Выгрузить всё равно</button>
+    <a href="{{ url_for('ecp_validation') }}">← к валидации</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Классификаторы — egisso2ecp-editor
+<script>
+document.querySelectorAll('form.js-fetch').forEach(function (f) {
+  f.addEventListener('submit', function () {
+    var b = f.querySelector('button[type=submit]');
+    if (b) { b.disabled = true; b.textContent = 'Обновляется…'; }
+  });
+});
+</script>
+{% endblock %}
+{% block content %}
+{% if saved %}<div class="alert ok">Классификатор «{{ saved }}» сохранён как обновлённый.</div>{% endif %}
+{% if updated %}<div class="alert ok">Классификатор «{{ updated }}» обновлён из ЕСНСИ (строк: {{ rows }}).</div>{% endif %}
+{% if unchanged %}<div class="alert ok">Классификатор «{{ unchanged }}» без изменений (строк: {{ rows }}).</div>{% endif %}
+{% if reset %}<div class="alert ok">Классификатор «{{ reset }}» возвращён к версии по умолчанию.</div>{% endif %}
+{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+
+<form class="form-card" action="{{ url_for('classifiers_upload') }}" method="post" enctype="multipart/form-data">
+  <label class="file-field">
+    <span>Классификатор</span>
+    <select name="key" required>
+      {% for s in summary %}
+      <option value="{{ s.key }}">{{ s.title }} ({{ s.count }})</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="file-field">
+    <span>Файл .csv (CP1251 или UTF-8, разделитель ;)</span>
+    <input type="file" name="file" accept=".csv,text/csv" required>
+  </label>
+  <div class="actions">
+    <button type="submit" class="primary">Загрузить / заменить</button>
+  </div>
+</form>
+
+<div class="table-wrap"><table class="ecp-table">
+  <thead>
+    <tr><th>Справочник</th><th>Поле CSV</th><th>Файл</th><th>Кодов</th><th>Версия</th><th></th></tr>
+  </thead>
+  <tbody>
+    {% for s in summary %}
+    <tr>
+      <td>{{ s.title }}{% if s.url %} <a class="cls-link" href="{{ s.url }}" target="_blank" rel="noopener">ЕСНСИ</a>{% endif %}</td>
+      <td>{% for fld in s.fields %}<code>{{ fld }}</code>{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+      <td>{{ s.raw }}</td>
+      <td>{{ s.count }}</td>
+      <td>
+        {% if not s.count %}<span class="badge-warn">не загружен</span>
+        {% elif s.is_override %}<span class="badge-err">обновлён</span>
+        {% else %}<span class="badge-ok">по умолчанию</span>{% endif %}
+      </td>
+      <td>
+        {% if s.url %}
+        <form class="inline-form js-fetch" method="post" action="{{ url_for('classifiers_fetch', key=s.key) }}">
+          <button type="submit" class="btn-small">Обновить из ЕСНСИ</button>
+        </form>
+        {% endif %}
+        {% if s.is_override %}
+        <form class="inline-form" method="post" action="{{ url_for('classifiers_reset') }}">
+          <input type="hidden" name="key" value="{{ s.key }}">
+          <button type="submit" class="btn-small">Вернуть по умолчанию</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table></div>
+
+<script>
+document.querySelectorAll('form.js-fetch').forEach(function (f) {
+  f.addEventListener('submit', function () {
+    var b = f.querySelector('button[type=submit]');
+    if (b) { b.disabled = true; b.textContent = 'Обновляется…'; }
+  });
+});
+</script>
+{% endblock %}

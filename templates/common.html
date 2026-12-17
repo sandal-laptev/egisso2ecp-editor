@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% from "_macros.html" import classifier_combo, field_help, field_ref with context %}
+{% block title %}Общие данные — egisso2ecp-editor{% endblock %}
+{% block content %}
+
+<p class="lead">Общие поля и вид МСЗ(П) задаются один раз на группу и применяются ко всем её записям. От вида МСЗ(П) зависит набор и обязательность полей.</p>
+
+{% for g in groups %}
+{% set allowed_map = allowed_by_group.get(g.code, {}) %}
+<section class="group-card" id="group-{{ g.code }}">
+  <div class="group-head">
+    <h2>МСЗ(П), код в выгрузке ЕГИССО: {{ g.code if g.code != "—" else "без кода" }}</h2>
+    <span class="muted">записей: {{ g.group.records|length }} · полей (тип 3): {{ g.profile.total_fields }} · обязательных: {{ g.profile.total_required }}</span>
+  </div>
+
+  <form class="form-block" method="post" action="{{ url_for('ecp_common_save', code=g.code) }}">
+    <div class="grid-fields">
+      <label>
+        <span>Вид МСЗ(П) <span class="req">*</span></span>
+        <select name="kind" onchange="this.form.submit()">
+          <option value="">— не выбран —</option>
+          {% for k, label in kinds %}
+          <option value="{{ k }}" {% if g.kind == k %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="grid-fields">
+      {% for f in group_fields %}
+      {% set val = g.group.settings.get(f.csv, '') %}
+      <label data-field="{{ f.csv }}">
+        <span>{{ field_label(f) }} {{ field_help(f) }} {{ field_ref(f) }}
+          {% if f.required.startswith('Да') or ('обязательно, если заполнен' in f.required and 'если не заполнен' not in f.required) %}&nbsp;<span class="req">*</span>{% endif %}
+          {% set hint = field_hint(f) %}{% if hint %}<small class="field-hint">{{ hint }}</small>{% endif %}
+        </span>
+        {% if f.csv in classifier_fields %}
+          {{ classifier_combo('g__' ~ f.csv, f.csv, val, url_for('classifiers_search', field=f.csv), allowed=allowed_map.get(f.csv, '')) }}
+        {% else %}
+          <input type="text" name="g__{{ f.csv }}" value="{{ val }}"
+                 placeholder="{{ f.csv }}" title="{{ f.csv }}">
+        {% endif %}
+        {% if f.csv in ("Решение_СведенияОНазначении_КодЛокальнойКатегории", "Решение_КодЛМСЗ") %}
+        <button type="button" class="btn-small" data-gen-uuid="g__{{ f.csv }}">Сгенерировать UUID</button>
+        {% endif %}
+      </label>
+      {% endfor %}
+    </div>
+    <button type="submit" class="primary">Сохранить общие данные</button>
+  </form>
+</section>
+{% else %}
+<p class="muted">Пока нет МСЗ(П). <a href="{{ url_for('ecp_upload') }}">Загрузить выгрузку</a>.</p>
+{% endfor %}
+<script>
+document.querySelectorAll("[data-gen-uuid]").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    var input = btn.closest("label").querySelector('input[name="' + btn.dataset.genUuid + '"]');
+    if (!input) return;
+    if (input.value && !confirm("Заменить текущий UUID?")) return;
+    if (window.crypto && window.crypto.randomUUID) {
+      input.value = window.crypto.randomUUID();
+    } else {
+      input.value = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
+        var r = Math.random() * 16 | 0, v = c === "x" ? r : (r & 0x3 | 0x8);
+        return v.toString(16);
+      });
+    }
+  });
+});
+</script>
+<script>
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var focus = params.get("focus");
+  if (!focus) return;
+  var fields = focus.split(",").filter(Boolean);
+  if (!fields.length) return;
+  var hash = window.location.hash || "";
+  var root = hash.length > 1 ? document.getElementById(hash.slice(1)) : null;
+  if (!root) root = document;
+  var targets = [];
+  fields.forEach(function (field) {
+    var el = root.querySelector('[data-field="' + field + '"]');
+    if (el) targets.push(el);
+  });
+  if (!targets.length) return;
+  targets[0].scrollIntoView({block: "center"});
+  var input = targets[0].querySelector(".combo-input, input:not([type=hidden]), select, textarea");
+  if (input) input.focus({preventScroll: true});
+  targets.forEach(function (target) {
+    target.classList.add("field-flash");
+    setTimeout(function () { target.classList.remove("field-flash"); }, 2200);
+  });
+})();
+</script>
+{% endblock %}

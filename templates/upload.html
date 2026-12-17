@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}1. Загрузка — egisso2ecp-editor{% endblock %}
+{% block content %}
+{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if request.args.get('reset') %}<div class="alert ok">Данные формирования «{{ current_formation.title }}» очищены.</div>{% endif %}
+
+<form class="form-block upload-form" action="{{ url_for('ecp_upload_do') }}" method="post" enctype="multipart/form-data">
+  <label class="dropzone">
+    <span class="upload-title">Очередная выгрузка .csv из ЕГИССО</span>
+    <span class="drop-hint">Строки добавятся к уже накопленным; введённые данные не затираются</span>
+    <input type="file" name="file" accept=".csv,text/csv" required>
+  </label>
+  <div class="actions">
+    <button type="submit" class="primary">Загрузить</button>
+  </div>
+</form>
+
+<div class="ecp-top" style="margin-top:16px">
+  <span class="muted">Накоплено: записей {{ total_records }} · МСЗ(П) {{ groups_count }} · с ошибками {{ total_bad }}</span>
+  {% if total_records %}
+  <a class="button" href="{{ url_for('ecp_edit') }}">Перейти к редактированию →</a>
+  {% endif %}
+</div>
+
+{% if imports %}
+<details open>
+  <summary>Последние загрузки</summary>
+  <ul>
+    {% for imp in imports %}
+    <li>{{ imp.at }} — {{ imp.name }}: строк {{ imp.rows }}, добавлено {{ imp.added }}, уже было {{ imp.updated }}</li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
+
+<details>
+  <summary>Очистка данных текущего формирования</summary>
+  <p class="muted">Будут очищены записи, общие данные и журнал загрузок формирования «{{ current_formation.title }}». Перед очисткой автоматически сохраняется резервная копия. Классификаторы не затрагиваются.</p>
+  <button type="button" class="btn-danger" data-open-clear>Очистить формирование</button>
+</details>
+
+<dialog class="confirm-dialog" id="clear-dialog">
+  <form class="form-block" method="post" action="{{ url_for('ecp_reset') }}">
+    <h3>Очистка формирования</h3>
+    <p>Будут очищены записи, общие данные и журнал загрузок формирования «{{ current_formation.title }}». Классификаторы не затрагиваются.</p>
+    <label>
+      <span>Для подтверждения введите название формирования</span>
+      <input type="text" name="confirm_title" autocomplete="off" required placeholder="{{ current_formation.title }}">
+    </label>
+    <input type="hidden" name="confirm" value="1">
+    <div class="actions">
+      <button type="submit" class="btn-danger">Очистить формирование</button>
+      <button type="button" class="btn-small" data-close-clear>Отмена</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(function () {
+  var dialog = document.getElementById("clear-dialog");
+  if (!dialog) return;
+  document.querySelectorAll("[data-open-clear]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      if (dialog.showModal) dialog.showModal(); else dialog.setAttribute("open", "");
+    });
+  });
+  document.querySelectorAll("[data-close-clear]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      if (dialog.close) dialog.close(); else dialog.removeAttribute("open");
+    });
+  });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Документация — egisso2ecp-editor{% endblock %}
+{% macro toc_list(items, slug, eq) %}
+<ul class="docs-toc-list">
+  {% for t in items %}
+  <li>
+    <a href="{{ url_for('docs_page', slug=slug) }}{{ eq }}#{{ t.id }}">{{ t.name }}</a>
+    {% if t.children %}{{ toc_list(t.children, slug, eq) }}{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+{% block content %}
+{% set embed = request.args.get('embed') == '1' %}
+{% set eq = '?embed=1' if embed else '' %}
+<form class="form-card" method="get" action="{{ url_for('docs_index') }}">
+  {% if embed %}<input type="hidden" name="embed" value="1">{% endif %}
+  <label class="file-field">
+    <span>Поиск по документации</span>
+    <input type="text" name="q" value="{{ query }}" placeholder="Например: ПризнакИсторическихДанных, ОКТМО, форматно-логический контроль">
+  </label>
+  <div class="actions">
+    <button type="submit" class="primary">Найти</button>
+    {% if query %}<a href="{{ url_for('docs_index') }}{{ eq }}">Сбросить</a>{% endif %}
+  </div>
+</form>
+
+{% if query %}
+<p class="lead">Найдено: {{ results|length }}</p>
+{% if results %}
+<ul class="docs-results">
+  {% for r in results %}
+  <li>
+    <a href="{{ url_for('docs_page', slug=r.slug) }}{{ eq }}">{{ r.title }}</a>
+    {% if r.heading %}— {{ r.heading }}{% endif %}
+    <span class="muted">строка {{ r.line }}</span><br>
+    <code>{{ r.snippet }}</code>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="alert">Ничего не найдено.</div>
+{% endif %}
+{% else %}
+{% set ns = namespace(last=none) %}
+{% for d in items %}
+{% if d.section != ns.last %}
+<h2>{{ 'Сценарии' if d.section == 'cookbooks' else 'Документы' }}</h2>
+{% set ns.last = d.section %}
+{% endif %}
+<section class="group-card">
+  <div class="group-head">
+    <h2><a href="{{ url_for('docs_page', slug=d.slug) }}{{ eq }}">{{ d.title }}</a></h2>
+    <span class="muted">строк: {{ d.lines }}</span>
+  </div>
+  <p class="muted">{{ d.note }}</p>
+  <details>
+    <summary>Содержание</summary>
+    {{ toc_list(d.toc, d.slug, eq) }}
+  </details>
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

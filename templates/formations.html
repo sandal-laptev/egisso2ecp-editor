@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}Формирования — egisso2ecp-editor{% endblock %}
+{% block content %}
+{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+
+<h1>Формирования данных</h1>
+<p class="lead">Каждое формирование — отдельный набор записей и своих общих данных. Классификаторы и документация общие.</p>
+
+<form class="form-card" method="post" action="{{ url_for('formations_create') }}" enctype="multipart/form-data">
+  <label class="file-field">
+    <span>Название формирования</span>
+    <input type="text" name="title" placeholder="Например: Опека 2026" required>
+  </label>
+  <label class="file-field">
+    <span>Сценарий</span>
+    <select name="scenario_slug">
+      <option value="">— не выбран —</option>
+      {% for s in scenarios %}
+      <option value="{{ s.slug }}">{{ s.title.replace('Сценарий: ', '') }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="file-field">
+    <span>Описание (необязательно)</span>
+    <input type="text" name="description" placeholder="Кратко о формировании">
+  </label>
+  <label class="file-field">
+    <span>Код ЛМСЗ (для пустой записи)</span>
+    <input type="text" name="group_code" placeholder="Например: 1">
+  </label>
+  <label class="file-field">
+    <span>Исходный .csv (необязательно)</span>
+    <input type="file" name="file" accept=".csv,text/csv">
+  </label>
+  <div class="actions">
+    <button type="submit" class="primary">Создать</button>
+  </div>
+</form>
+
+{% for f in items %}
+<section class="group-card">
+  <div class="group-head">
+    <h2>{{ f.title }} {% if f.is_current %}<span class="badge-ok">текущее</span>{% endif %}</h2>
+    <span class="muted">создано: {{ f.created_at or '—' }}</span>
+  </div>
+  <p class="muted">
+    {% if f.scenario_slug %}
+    Сценарий: <a href="{{ url_for('docs_page', slug=f.scenario_slug) }}" target="_blank" rel="noopener">{{ f.scenario_slug }}</a> ·
+    {% endif %}
+    записей: {{ f.records }} · загрузок: {{ f.imports_count }}
+    {% if f.sources %} · исходники: {{ f.sources|join(', ') }}{% else %} · без исходных файлов{% endif %}
+  </p>
+  {% if f.description %}<p>{{ f.description }}</p>{% endif %}
+  <div class="ecp-top" style="margin-bottom:0">
+    <button type="button" class="btn-small" data-open-journal data-fid="{{ f.id }}" data-title="{{ f.title }}">Журнал ({{ f.journal_count }})</button>
+    <form class="inline-form" method="post" action="{{ url_for('formation_add_empty', fid=f.id) }}">
+      <button type="submit" class="btn-small">Добавить пустую запись</button>
+    </form>
+    {% if not f.is_current %}
+    <form class="inline-form" method="post" action="{{ url_for('formation_switch') }}">
+      <input type="hidden" name="formation_id" value="{{ f.id }}">
+      <button type="submit" class="btn-small">Сделать текущим</button>
+    </form>
+    {% endif %}
+    {% if items|length > 1 %}
+    <form class="inline-form" method="post" action="{{ url_for('formation_archive', fid=f.id) }}"
+          onsubmit="return confirm('Переместить формирование «{{ f.title|e }}» в архив?');">
+      <button type="submit" class="btn-small">В архив</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endfor %}
+
+{% if archived %}
+<h2>Архив</h2>
+{% for f in archived %}
+<section class="group-card">
+  <div class="group-head">
+    <h2>{{ f.title }}</h2>
+    <span class="muted">в архиве: {{ f.archived_at or '—' }} · создано: {{ f.created_at or '—' }}</span>
+  </div>
+  <p class="muted">
+    {% if f.scenario_slug %}
+    Сценарий: <a href="{{ url_for('docs_page', slug=f.scenario_slug) }}" target="_blank" rel="noopener">{{ f.scenario_slug }}</a> ·
+    {% endif %}
+    записей: {{ f.records }} · загрузок: {{ f.imports_count }}
+  </p>
+  {% if f.description %}<p>{{ f.description }}</p>{% endif %}
+  <div class="ecp-top" style="margin-bottom:0">
+    <button type="button" class="btn-small" data-open-journal data-fid="{{ f.id }}" data-title="{{ f.title }}">Журнал ({{ f.journal_count }})</button>
+    <form class="inline-form" method="post" action="{{ url_for('formation_restore', fid=f.id) }}">
+      <button type="submit" class="btn-small">Восстановить</button>
+    </form>
+    <form class="inline-form" method="post" action="{{ url_for('formation_delete', fid=f.id) }}"
+          onsubmit="return confirm('Удалить формирование «{{ f.title|e }}» и его данные навсегда?');">
+      <button type="submit" class="btn-small btn-danger">Удалить навсегда</button>
+    </form>
+  </div>
+</section>
+{% endfor %}
+{% endif %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  var journals = {{ journals|tojson }};
+  var drawer = document.getElementById("export-drawer");
+  var title = document.getElementById("export-drawer-title");
+  var body = document.getElementById("export-drawer-body");
+  if (!drawer || !body) return;
+  function render(entries) {
+    body.textContent = "";
+    if (!entries || !entries.length) {
+      var p = document.createElement("p");
+      p.className = "muted";
+      p.textContent = "Событий по этому формированию ещё не было.";
+      body.appendChild(p);
+      return;
+    }
+    var ul = document.createElement("ul");
+    ul.className = "export-journal-list";
+    entries.forEach(function (e) {
+      var li = document.createElement("li");
+      var head = document.createElement("div");
+      head.className = "export-head";
+      var st = document.createElement("strong");
+      st.textContent = String(e.at || "").replace("T", " ");
+      head.appendChild(st);
+      li.appendChild(head);
+      var txt = document.createElement("div");
+      txt.textContent = e.text || "";
+      li.appendChild(txt);
+      if (e.details) {
+        var det = document.createElement("div");
+        det.className = "export-labels";
+        det.textContent = e.details;
+        li.appendChild(det);
+      }
+      ul.appendChild(li);
+    });
+    body.appendChild(ul);
+  }
+  document.querySelectorAll("[data-open-journal]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      title.textContent = "Журнал формирования «" + (btn.dataset.title || "") + "»";
+      render(journals[btn.dataset.fid] || []);
+      if (window.openJournalDrawer) window.openJournalDrawer();
+    });
+  });
+});
+</script>
+{% endblock %}

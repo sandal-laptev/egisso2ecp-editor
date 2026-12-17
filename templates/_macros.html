@@ -1,0 +1,12 @@
+{% macro field_ref(meta) %}{% if meta.classifiers %}<a class="field-ref" href="{{ meta.classifiers[0] }}" target="_blank" rel="noopener" title="Справочник ЕСНСИ" aria-label="Справочник ЕСНСИ">c</a>{% endif %}{% endmacro %}
+{% macro field_help(meta) %}{% set slug = field_doc(meta) %}{% if slug %}<button type="button" class="field-help" data-doc-slug="{{ slug }}" title="Справка" aria-label="Справка">i</button>{% endif %}{% endmacro %}
+
+{% macro classifier_combo(name, csv, value, url, placeholder='', allowed='') %}
+<div class="combo-field" data-classifier-combo>
+  <input type="hidden" name="{{ name }}" value="{{ value }}">
+  <input type="text" class="combo-input" value="{{ classifier_label(csv, value) if value else '' }}"
+         data-classifier-url="{{ url }}" data-classifier-csv="{{ csv }}"
+         autocomplete="off" placeholder="{{ placeholder or 'Поиск по коду или названию' }}" title="{{ csv }}"{% if allowed %} data-allowed="{{ allowed }}"{% endif %}>
+  <div class="combo-menu" hidden></div>
+</div>
+{% endmacro %}

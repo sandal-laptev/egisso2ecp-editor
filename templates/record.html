@@ -1,0 +1,420 @@
+{% extends "base.html" %}
+{% from "_macros.html" import classifier_combo, field_help, field_ref with context %}
+{% block title %}Запись {{ record.id }} — egisso2ecp-editor{% endblock %}
+{% block content %}
+<header class="record-head">
+  <div class="record-title-row">
+    <h1>Запись решения</h1>
+    <div class="record-actions">
+      {% if only_required or only_missing %}
+      <a class="button btn-small" href="{{ url_for('ecp_record_page', rid=record.id) }}">Показать все поля</a>
+      {% endif %}
+      {% if not only_required %}
+      <a class="button btn-small" href="{{ url_for('ecp_record_page', rid=record.id, only_required='1') }}">Только обязательные поля</a>
+      {% endif %}
+      {% if not only_missing %}
+      <a class="button btn-small" href="{{ url_for('ecp_record_page', rid=record.id, only_missing='1') }}">Только незаполненные обязательные</a>
+      {% endif %}
+    </div>
+  </div>
+  <div class="record-meta">
+    <span>МСЗ(П): {{ code }}</span>
+    <span>{{ progress.kind_label }}</span>
+    <span>тип {{ progress.doc_type }}</span>
+    <span>СНИЛС: {{ eff.get('Решение_Получатель_СНИЛС', '') }}</span>
+    <span>обяз. {{ progress.filled_required }}/{{ progress.total_required }}</span>
+    <span>полей {{ progress.filled_fields }}/{{ progress.total_fields }}</span>
+    {% if source_package %}
+    <span title="{{ source_package }}">пакет {{ source_package[:8] }}… · в пакете {{ package_total }}{% if siblings %} · ещё {{ siblings }}{% if siblings_bad %} (ошибок {{ siblings_bad }}){% endif %}{% endif %}</span>
+    {% endif %}
+    {% if only_required %}<span>только обязательные поля</span>{% endif %}
+    {% if only_missing %}<span>только незаполненные обязательные поля</span>{% endif %}
+  </div>
+</header>
+
+{% if request.args.get('saved') %}<div class="alert ok compact">Сохранено</div>{% endif %}
+
+{% if not progress.kind %}
+<div class="err-list">Вид МСЗ(П) не выбран — набор полей и проверки не определены. Задайте его в <a href="{{ url_for('ecp_common') }}">общих данных</a>.</div>
+{% endif %}
+
+{% if error_links %}
+<div class="err-list">
+  <strong>Нужно исправить ({{ error_links|length }})</strong>
+  <ul>{% for e in error_links %}<li>{{ e.text }}{% if e.target %}{% if e.common %} <span class="err-common-hint">в общих данных</span> <a class="err-common-link" href="{{ url_for('ecp_common', focus=e.targets|join(',')) }}#group-{{ e.group_code }}" target="_blank" rel="noopener" title="Открыть общие данные в новой вкладке">→</a>{% else %} <a class="err-jump" href="#field-{{ e.target }}" data-field-target="{{ e.targets|join(',') }}" data-repeat-index="{{ e.repeat_index }}" title="Перейти к полю">→</a>{% endif %}{% endif %}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+{% if request.args.get('restored') %}<div class="alert ok compact">Восстановлено из снимка</div>{% endif %}
+<dialog class="confirm-dialog draft-dialog" id="draft-dialog">
+  <form method="dialog" class="form-block">
+    <h3>Несохранённый черновик</h3>
+    <p id="draft-time" class="muted"></p>
+    <p>В черновике изменены поля относительно сохранённой записи:</p>
+    <ul class="draft-changes" id="draft-changes"></ul>
+    <div class="actions">
+      <button type="button" class="primary" id="draft-restore">Восстановить черновик</button>
+      <button type="button" class="btn-danger" id="draft-discard">Удалить черновик</button>
+      <button type="button" class="btn-small" id="draft-close">Закрыть</button>
+    </div>
+  </form>
+</dialog>
+
+<button class="history-drawer-tab" id="history-drawer-tab" type="button" title="История изменений">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg>
+  <span>История ({{ snapshots|length }})</span>
+</button>
+<div class="history-backdrop" id="history-backdrop"></div>
+<aside class="history-drawer" id="history-drawer" aria-hidden="true">
+  <div class="history-drawer-head">
+    <strong>История изменений</strong>
+    <button type="button" class="docs-drawer-close" id="history-drawer-close" aria-label="Закрыть" title="Закрыть">✕</button>
+  </div>
+  <div class="history-drawer-body">
+    {% if snapshots %}
+    <ul class="history-list">
+      {% for s in snapshots %}
+      <li>
+        <div class="history-item-head">
+          <span><strong>{{ s.at }}</strong> <span class="muted">— {{ s.reason }}</span></span>
+          <form class="inline-form" method="post"
+                action="{{ url_for('ecp_record_restore', rid=record.id, name=s.name) }}"
+                onsubmit="return confirm('Восстановить версию от {{ s.at }}?');">
+            <button type="submit" class="btn-small">Восстановить</button>
+          </form>
+        </div>
+        {% if s.changes %}
+        <ul class="history-changes">
+          {% for c in s.changes %}<li>{{ c }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">Снимков пока нет.</p>
+    {% endif %}
+  </div>
+</aside>
+
+<form class="form-block" method="post" action="{% if only_missing %}{{ url_for('ecp_record_save', rid=record.id, only_missing='1') }}{% elif only_required %}{{ url_for('ecp_record_save', rid=record.id, only_required='1') }}{% else %}{{ url_for('ecp_record_save', rid=record.id) }}{% endif %}">
+  {% for section in sections %}
+  {% if section.repeat %}
+  {% set rg = section.repeat %}
+  {% set occs = record.repeats.get(rg, []) %}
+  <details {% if section.open or occs %}open{% endif %}>
+    <summary>{{ section.title }} <span class="muted">({{ occs|length }})</span></summary>
+    <div class="repeat-block" data-repeat-group="{{ rg }}" data-next-index="{{ occs|length }}">
+      {% for occ in occs %}
+      {% set idx = loop.index0 %}
+      <div class="repeat-row">
+        <div class="field-row">
+          {% for f in section.fields %}
+          {% set v = occ.get(f.csv, '') %}
+                    <label data-field="{{ f.csv }}" data-repeat-group="{{ rg }}" data-repeat-index="{{ idx }}">
+            <span>{{ field_label(f) }} {{ field_help(f) }} {{ field_ref(f) }}
+              {% if f.csv in required_cols or f.required.startswith('Да') %}&nbsp;<span class="req">*</span>{% endif %}
+              {% set hint = field_hint(f) %}{% if hint %}<small class="field-hint">{{ hint }}</small>{% endif %}
+            </span>
+            {% set opts = options.get(f.csv) %}
+            {% if f.csv in classifier_fields %}
+            {{ classifier_combo('r__' ~ rg ~ '__' ~ idx ~ '__' ~ f.csv, f.csv, v, url_for('classifiers_search', field=f.csv), allowed=field_allowed.get(f.csv, '')) }}
+            {% elif opts %}
+            {% set values = opts|map(attribute='value')|list %}
+            <select name="r__{{ rg }}__{{ idx }}__{{ f.csv }}">
+              <option value="">—</option>
+              {% if v and v not in values %}<option value="{{ v }}" selected>{{ v }} - нет в справочнике</option>{% endif %}
+              {% for o in opts %}
+              <option value="{{ o.value }}" {% if v == o.value %}selected{% endif %}>{{ o.label }}</option>
+              {% endfor %}
+            </select>
+            {% elif f.type.startswith('boolean') %}
+            <select name="r__{{ rg }}__{{ idx }}__{{ f.csv }}">
+              <option value="">—</option>
+              <option value="true" {% if v == 'true' %}selected{% endif %}>true</option>
+              <option value="false" {% if v == 'false' %}selected{% endif %}>false</option>
+            </select>
+            {% elif f.type == 'date' %}
+            <input type="date" name="r__{{ rg }}__{{ idx }}__{{ f.csv }}" value="{{ v }}">
+            {% elif f.type.startswith('datetime') %}
+            <input type="text" name="r__{{ rg }}__{{ idx }}__{{ f.csv }}" value="{{ v }}" placeholder="2025-08-18T19:16:54" title="Формат: ГГГГ-ММ-ДДTЧЧ:ММ:СС">
+            {% else %}
+            <input type="text" name="r__{{ rg }}__{{ idx }}__{{ f.csv }}" value="{{ v }}" placeholder="{{ f.csv }}" title="{{ f.csv }}">
+            {% endif %}
+          </label>
+          {% endfor %}
+        </div>
+        <button type="button" class="btn-small btn-danger" onclick="this.closest('.repeat-row').remove()">Удалить строку</button>
+      </div>
+      {% endfor %}
+    </div>
+    <button type="button" class="btn-small" onclick="addRepeat(this)">Добавить</button>
+    <template class="repeat-tpl">
+      <div class="repeat-row">
+        <div class="field-row">
+          {% for f in section.fields %}
+                    <label data-field="{{ f.csv }}" data-repeat-group="{{ rg }}" data-repeat-index="INDEX">
+            <span>{{ field_label(f) }} {{ field_help(f) }} {{ field_ref(f) }}{% set hint = field_hint(f) %}{% if hint %}<small class="field-hint">{{ hint }}</small>{% endif %}</span>
+            {% set opts = options.get(f.csv) %}
+            {% if f.csv in classifier_fields %}
+            {{ classifier_combo('r__' ~ rg ~ '__INDEX__' ~ f.csv, f.csv, '', url_for('classifiers_search', field=f.csv), allowed=field_allowed.get(f.csv, '')) }}
+            {% elif opts %}
+            <select name="r__{{ rg }}__INDEX__{{ f.csv }}">
+              <option value="">—</option>
+              {% for o in opts %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}
+            </select>
+            {% elif f.type.startswith('boolean') %}
+            <select name="r__{{ rg }}__INDEX__{{ f.csv }}">
+              <option value="">—</option><option value="true">true</option><option value="false">false</option>
+            </select>
+            {% elif f.type == 'date' %}
+            <input type="date" name="r__{{ rg }}__INDEX__{{ f.csv }}">
+            {% elif f.type.startswith('datetime') %}
+            <input type="text" name="r__{{ rg }}__INDEX__{{ f.csv }}" placeholder="2025-08-18T19:16:54" title="Формат: ГГГГ-ММ-ДДTЧЧ:ММ:СС">
+            {% else %}
+            <input type="text" name="r__{{ rg }}__INDEX__{{ f.csv }}" placeholder="{{ f.csv }}">
+            {% endif %}
+          </label>
+          {% endfor %}
+        </div>
+        <button type="button" class="btn-small btn-danger" onclick="this.closest('.repeat-row').remove()">Удалить строку</button>
+      </div>
+    </template>
+  </details>
+  {% else %}
+  <details {% if section.open %}open{% endif %}>
+    <summary>{{ section.title }}</summary>
+    <div class="field-row">
+      {% for f in section.fields %}
+      {% set v = eff.get(f.csv, '') %}
+            <label data-field="{{ f.csv }}">
+        <span>{{ field_label(f) }} {{ field_help(f) }} {{ field_ref(f) }}
+          {% if f.csv in required_cols or f.required.startswith('Да') %}&nbsp;<span class="req">*</span>{% endif %}
+          {% set hint = field_hint(f) %}{% if hint %}<small class="field-hint">{{ hint }}</small>{% endif %}
+        </span>
+        {% set opts = options.get(f.csv) %}
+        {% if f.csv in classifier_fields %}
+        {{ classifier_combo('f__' ~ f.csv, f.csv, v, url_for('classifiers_search', field=f.csv), allowed=(doc_type_allowed if f.csv == 'Решение_ТипДокумента' else field_allowed.get(f.csv, ''))) }}
+        {% elif opts %}
+        {% set values = opts|map(attribute='value')|list %}
+        <select name="f__{{ f.csv }}">
+          <option value="">—</option>
+          {% if v and v not in values %}<option value="{{ v }}" selected>{{ v }} - нет в справочнике</option>{% endif %}
+          {% for o in opts %}
+          <option value="{{ o.value }}" {% if v == o.value %}selected{% endif %}>{{ o.label }}</option>
+          {% endfor %}
+        </select>
+        {% elif f.type.startswith('boolean') %}
+        <select name="f__{{ f.csv }}">
+          <option value="">—</option>
+          <option value="true" {% if v == 'true' %}selected{% endif %}>true</option>
+          <option value="false" {% if v == 'false' %}selected{% endif %}>false</option>
+        </select>
+        {% elif f.type == 'date' %}
+        <input type="date" name="f__{{ f.csv }}" value="{{ v }}">
+        {% elif f.type.startswith('datetime') %}
+        <input type="text" name="f__{{ f.csv }}" value="{{ v }}" placeholder="2025-08-18T19:16:54" title="Формат: ГГГГ-ММ-ДДTЧЧ:ММ:СС">
+        {% else %}
+        <input type="text" name="f__{{ f.csv }}" value="{{ v }}" placeholder="{{ f.csv }}" title="{{ f.csv }}">
+        {% endif %}
+      </label>
+      {% endfor %}
+    </div>
+  </details>
+  {% endif %}
+  {% endfor %}
+
+  <div class="ecp-top">
+    <button type="submit" class="primary">Сохранить</button>
+    <a href="{{ url_for('ecp_edit') }}">← к списку записей</a>
+  </div>
+</form>
+
+<script>
+function addRepeat(btn) {
+  var block = btn.previousElementSibling;
+  var tpl = btn.parentElement.querySelector('.repeat-tpl');
+  var idx = parseInt(block.getAttribute('data-next-index') || '0', 10);
+  var html = tpl.innerHTML.replace(/INDEX/g, String(idx));
+  block.insertAdjacentHTML('beforeend', html);
+  block.setAttribute('data-next-index', String(idx + 1));
+}
+</script>
+<script>
+document.querySelectorAll(".err-jump").forEach(function (link) {
+  link.addEventListener("click", function (ev) {
+    ev.preventDefault();
+    var fields = (link.dataset.fieldTarget || "").split(",").filter(Boolean);
+    var idx = link.dataset.repeatIndex;
+    var targets = [];
+    fields.forEach(function (field) {
+      var nodes = Array.prototype.slice.call(document.querySelectorAll('[data-field="' + field + '"]'));
+      if (idx !== "") {
+        var found = nodes.find(function (n) { return n.dataset.repeatIndex === idx; }) || nodes[0];
+        if (found) targets.push(found);
+      } else if (nodes[0]) {
+        targets.push(nodes[0]);
+      }
+    });
+    if (!targets.length) return;
+    targets[0].scrollIntoView({behavior: "smooth", block: "center"});
+    var input = targets[0].querySelector(".combo-input, input:not([type=hidden]), select, textarea");
+    if (input) {
+      input.focus({preventScroll: true});
+      if (input.scrollIntoView) input.scrollIntoView({block: "center"});
+    }
+    targets.forEach(function (target) {
+      target.classList.add("field-flash");
+      setTimeout(function () { target.classList.remove("field-flash"); }, 1600);
+    });
+  });
+});
+</script>
+<script>
+(function () {
+  var form = document.querySelector("form.form-block");
+  if (!form) return;
+  var key = "egisso2ecp_draft_{{ record.id }}";
+  var dialog = document.getElementById("draft-dialog");
+  var changesEl = document.getElementById("draft-changes");
+  var timeEl = document.getElementById("draft-time");
+  var restoreBtn = document.getElementById("draft-restore");
+  var discardBtn = document.getElementById("draft-discard");
+  var closeBtn = document.getElementById("draft-close");
+  var timer = null;
+  var dirty = false;
+  function controls() {
+    return Array.prototype.slice.call(form.querySelectorAll("input[name], select[name], textarea[name]"));
+  }
+  function valueOf(el) {
+    return (el.type === "checkbox" || el.type === "radio") ? !!el.checked : el.value;
+  }
+  function labelOf(el) {
+    var label = el.closest("label");
+    if (label) {
+      var span = label.querySelector("span");
+      if (span) {
+        var text = span.textContent.replace(/[ℹi]/g, "").trim();
+        if (text) return text;
+      }
+    }
+    return el.name;
+  }
+  function collect() {
+    var data = {};
+    controls().forEach(function (el) {
+      data[el.name] = valueOf(el);
+    });
+    return data;
+  }
+  function saveDraft() {
+    try {
+      localStorage.setItem(key, JSON.stringify({ at: new Date().toISOString(), data: collect() }));
+    } catch (e) {}
+  }
+  function scheduleSave() {
+    dirty = true;
+    clearTimeout(timer);
+    timer = setTimeout(saveDraft, 400);
+  }
+  form.addEventListener("input", scheduleSave);
+  form.addEventListener("change", scheduleSave);
+  form.addEventListener("submit", function () {
+    try { localStorage.removeItem(key); } catch (e) {}
+    dirty = false;
+  });
+  window.addEventListener("beforeunload", function (ev) {
+    if (!dirty) return;
+    ev.preventDefault();
+    ev.returnValue = "";
+  });
+  function formatValue(v) {
+    if (v === null || v === undefined || v === "") return "пусто";
+    if (typeof v === "boolean") return v ? "да" : "нет";
+    var text = String(v);
+    return text.length > 70 ? text.slice(0, 67) + "..." : text;
+  }
+  function showDraftModal(draft) {
+    if (!dialog || !changesEl) return;
+    changesEl.textContent = "";
+    var current = collect();
+    var names = Object.keys(draft.data || {});
+    var changed = 0;
+    names.forEach(function (name) {
+      var el = form.querySelector('[name="' + name.replace(/"/g, '\"') + '"]');
+      if (!el) return;
+      var curVal = valueOf(el);
+      var draftVal = draft.data[name];
+      if (curVal === draftVal) return;
+      changed += 1;
+      var li = document.createElement("li");
+      li.textContent = labelOf(el) + ": " + formatValue(curVal) + " → " + formatValue(draftVal);
+      changesEl.appendChild(li);
+    });
+    if (!changed) {
+      try { localStorage.removeItem(key); } catch (e) {}
+      return;
+    }
+    timeEl.textContent = draft.at ? ("Сохранён: " + new Date(draft.at).toLocaleString()) : "";
+    if (dialog.showModal) dialog.showModal(); else dialog.setAttribute("open", "");
+  }
+  var raw = null;
+  try { raw = localStorage.getItem(key); } catch (e) {}
+  if (raw) {
+    try {
+      var draft = JSON.parse(raw);
+      if (draft && draft.data) showDraftModal(draft);
+    } catch (e) {}
+  }
+  if (!dialog) return;
+  restoreBtn.addEventListener("click", function () {
+    try {
+      var draft = JSON.parse(localStorage.getItem(key) || "null");
+      if (!draft || !draft.data) return;
+      controls().forEach(function (el) {
+        if (!(el.name in draft.data)) return;
+        if (el.type === "checkbox" || el.type === "radio") el.checked = !!draft.data[el.name];
+        else el.value = draft.data[el.name];
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      dirty = true;
+      saveDraft();
+    } catch (e) {}
+    if (dialog.close) dialog.close(); else dialog.removeAttribute("open");
+  });
+  discardBtn.addEventListener("click", function () {
+    try { localStorage.removeItem(key); } catch (e) {}
+    dirty = false;
+    if (dialog.close) dialog.close(); else dialog.removeAttribute("open");
+  });
+  if (closeBtn) closeBtn.addEventListener("click", function () {
+    if (dialog.close) dialog.close(); else dialog.removeAttribute("open");
+  });
+})();
+</script>
+<script>
+(function () {
+  var drawer = document.getElementById("history-drawer");
+  var tab = document.getElementById("history-drawer-tab");
+  var close = document.getElementById("history-drawer-close");
+  var backdrop = document.getElementById("history-backdrop");
+  if (!drawer || !tab) return;
+  function openDrawer() {
+    drawer.classList.add("open");
+    backdrop.classList.add("open");
+    drawer.setAttribute("aria-hidden", "false");
+  }
+  function closeDrawer() {
+    drawer.classList.remove("open");
+    backdrop.classList.remove("open");
+    drawer.setAttribute("aria-hidden", "true");
+  }
+  tab.addEventListener("click", openDrawer);
+  if (close) close.addEventListener("click", closeDrawer);
+  if (backdrop) backdrop.addEventListener("click", closeDrawer);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && drawer.classList.contains("open")) closeDrawer();
+  });
+})();
+</script>
+{% endblock %}

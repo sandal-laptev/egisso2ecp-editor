@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% macro toc_items(items) %}
+<ul>
+  {% for t in items %}
+  <li>
+    <a href="#{{ t.id }}">{{ t.name }}</a>
+    {% if t.children %}{{ toc_items(t.children) }}{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+{% block main_class %}wide{% endblock %}
+{% block title %}{{ title }} — документация{% endblock %}
+{% block content %}
+{% set embed = request.args.get('embed') == '1' %}
+{% set eq = '?embed=1' if embed else '' %}
+<div class="ecp-top docs-toolbar">
+  <a class="button btn-small" href="{{ url_for('docs_index') }}{{ eq }}">← к списку документов</a>
+  <form class="inline-form docs-search-form" method="get" action="{{ url_for('docs_index') }}">
+    {% if embed %}<input type="hidden" name="embed" value="1">{% endif %}
+    <input type="text" name="q" placeholder="Поиск по документации">
+    <button type="submit" class="primary btn-small">Найти</button>
+  </form>
+</div>
+
+<div class="docs-layout">
+  <aside class="docs-toc">
+    <strong>Содержание</strong>
+    {{ toc_items(toc) }}
+  </aside>
+  <article class="doc-content">{{ html|safe }}</article>
+</div>
+{% endblock %}

@@ -1,0 +1,9 @@
+Code;Name;autokey
+1;Разовая;ReferencePeriodService_1
+5;Ежегодно;ReferencePeriodService_5
+2;Ежемесячная;ReferencePeriodService_2
+6;Раз в два года;ReferencePeriodService_6
+4;Раз в полугодие;ReferencePeriodService_4
+7;Двухнедельная;ReferencePeriodService_7
+3;Ежеквартальная;ReferencePeriodService_3
+

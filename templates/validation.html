@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}3. Валидация и выгрузка — egisso2ecp-editor{% endblock %}
+{% block content %}
+
+{% if report is not none %}
+<p class="lead">Записей: {{ total }} · с ошибками: {{ bad|length }}</p>
+{% endif %}
+{% if export_error %}
+<div class="err-list"><strong>Пакет не сформирован — исправьте ошибки и повторите выгрузку</strong></div>
+{% endif %}
+
+{% if report is not none and total == 0 %}
+<div class="alert">Записей нет — загрузите выгрузку ЕГИССО.</div>
+{% elif report is not none and not bad %}
+<div class="alert ok">Ошибок нет — можно выгружать пакет.</div>
+{% endif %}
+
+{% if total %}
+<form id="export-form" class="inline-form" method="get" action="{{ url_for('ecp_export') }}"></form>
+<div class="ecp-top">
+  <button type="submit" form="export-form" name="format" value="csv" class="primary">Выгрузить CSV</button>
+  <button type="submit" form="export-form" name="format" value="xml" class="primary">Выгрузить XML</button>
+  <span class="muted">Если ничего не отмечено — выгружается всё.</span>
+</div>
+{% endif %}
+
+{% for g in groups %}
+<section class="group-card" id="group-{{ g.code }}">
+  <div class="group-head">
+    <h2>МСЗ(П), код в выгрузке ЕГИССО: {{ g.code if g.code != "—" else "без кода" }}</h2>
+    <span class="muted">вид: {{ g.kind_label }} · записей: {{ g.records|length }}</span>
+  </div>
+  <div class="table-wrap records-wrap"><table class="ecp-table records-table">
+    <thead>
+      <tr>
+        <th><input type="checkbox" data-group-select title="Выбрать все записи МСЗ(П)"></th>
+        <th>Получатель</th>
+        <th>СНИЛС</th>
+        <th>Заполнено</th>
+        <th>Проверка</th>
+        <th>Пакет</th>
+        <th>Выгрузка</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in g.records %}
+      <tr>
+        <td data-label="Выбрать"><input type="checkbox" form="export-form" name="id" value="{{ r.id }}"></td>
+        <td data-label="Получатель">{{ r.label }}</td>
+        <td data-label="СНИЛС">{{ r.snils }}</td>
+        <td data-label="Заполнено"><span class="muted">обяз. {{ r.progress.filled_required }}/{{ r.progress.total_required }}</span></td>
+        <td data-label="Проверка">
+          {% if r.errors %}<span class="badge-err">ошибок: {{ r.errors }}</span>
+          {% else %}<span class="badge-ok">ок</span>{% endif %}
+        </td>
+        <td data-label="Пакет">
+          {% if r.package_total > 1 %}
+          <span class="badge-ok" title="Исходный пакет {{ r.package }}">в пакете: {{ r.package_total }}</span>
+          {% if r.siblings_bad %}<br><span class="badge-err">соседей с ошибками: {{ r.siblings_bad }}</span>{% endif %}
+          {% else %}<span class="muted">—</span>{% endif %}
+        </td>
+        <td data-label="Выгрузка">
+          {% if r.exported_at %}
+            {% if r.exported_changed %}<span class="badge-err" title="Выгружалась {{ r.exported_at }}, затем изменена">изменена после выгрузки</span>
+            {% else %}<span class="badge-ok" title="Пакет {{ r.exported_package }}">выгружено {{ r.exported_at[:16]|replace('T', ' ') }}</span>{% endif %}
+          {% else %}<span class="muted">—</span>{% endif %}
+        </td>
+        <td data-label=""><a href="{{ url_for('ecp_record_page', rid=r.id) }}">Открыть</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endfor %}
+
+{% if packages %}
+<details {% if packages|selectattr('bad')|list %}open{% endif %}>
+  <summary>Исходные пакеты ЕГИССО ({{ packages|length }})</summary>
+  <div class="table-wrap records-wrap"><table class="ecp-table records-table">
+    <thead><tr><th>Пакет</th><th>Записей</th><th>С ошибками</th></tr></thead>
+    <tbody>
+      {% for p in packages %}
+      <tr>
+        <td data-label="Пакет"><code>{{ p.package }}</code></td>
+        <td data-label="Записей">{{ p.total }}</td>
+        <td data-label="С ошибками">{% if p.bad %}<span class="badge-err">{{ p.bad }}</span>{% else %}<span class="badge-ok">0</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+</details>
+{% endif %}
+
+{% if bad %}
+<div class="err-list">
+  <strong>Ошибки ({{ bad|length }})</strong>
+  {% for r in bad %}
+  <div class="err-item">
+    {% if r.label %}<strong>{{ r.label }}</strong>{% endif %}
+    {% if r.group %} <span class="muted">МСЗ(П): {{ r.group }}</span>{% endif %}
+    <ul>{% for e in r.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+<script>
+document.querySelectorAll("[data-group-select]").forEach(function (box) {
+  box.addEventListener("change", function () {
+    var section = box.closest("section");
+    if (!section) return;
+    section.querySelectorAll('input[name="id"]').forEach(function (cb) { cb.checked = box.checked; });
+  });
+});
+</script>
+{% endblock %}

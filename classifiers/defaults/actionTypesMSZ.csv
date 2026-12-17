@@ -1,0 +1,13 @@
+Code;Name;Shortname;autokey
+5;Аннулирование (отмена);Аннулирование;actionTypesMSZ_5
+4;Приостановление;Приостановление;actionTypesMSZ_4
+3;Прекращение;Прекращение;actionTypesMSZ_3
+2;Отказ;Отказ;actionTypesMSZ_2
+1;Назначение;Назначение;actionTypesMSZ_1
+10;Продление;Продление;actionTypesMSZ_10
+6;Возобновление;Возобновление;actionTypesMSZ_6
+8;Индексация;Индексация;actionTypesMSZ_8
+9;Изменение;Изменение;actionTypesMSZ_9
+7;Восстановление;Восстановление;actionTypesMSZ_7
+11;Обновление сведений без решения;Обновление сведений без решения;actionTypesMSZ_11
+

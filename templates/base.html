@@ -152,6 +152,7 @@
       if (menu) menu.hidden = true;
       var text = input.value.trim();
       if (!hidden.value && text) {
+        hidden.value = text;
         var u = input.dataset.classifierUrl;
         if (input.dataset.allowed) u += '&allowed=' + encodeURIComponent(input.dataset.allowed);
         fetch(u + '&q=' + encodeURIComponent(text))
@@ -159,12 +160,23 @@
           .then(function (items) {
             var hit = items.find(function (it) { return it.value === text || it.label === text; });
             if (hit) { hidden.value = hit.value; input.value = hit.label || hit.value; }
-            else { hidden.value = text; }
           })
           .catch(function () {});
       }
     }, 150);
   });
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!form || !form.querySelectorAll) return;
+    form.querySelectorAll('[data-classifier-combo]').forEach(function (field) {
+      var hidden = field.querySelector('input[type=hidden]');
+      var input = field.querySelector('.combo-input');
+      if (hidden && !hidden.value && input) {
+        var text = input.value.trim();
+        if (text) hidden.value = text;
+      }
+    });
+  }, true);
   document.addEventListener('click', function (e) {
     if (!e.target.closest || !e.target.closest('[data-classifier-combo]')) closeAll();
   });

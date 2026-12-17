@@ -39,6 +39,10 @@
         <span class="nav-label">Общие данные</span>
       </a>
       <div class="sidebar-divider" role="separator"></div>
+      <a class="sidebar-link {% if active == 'global' %}active{% endif %}" href="{{ url_for('global_settings') }}" title="Общие реквизиты">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V7l8-4 8 4v14"/><path d="M9 21v-6h6v6"/><path d="M9 11h.01M15 11h.01"/></svg></span>
+        <span class="nav-label">Общие реквизиты</span>
+      </a>
       <a class="sidebar-link {% if active == 'formations' %}active{% endif %}" href="{{ url_for('formations_page') }}" title="Формирования">
         <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 16l9 5 9-5"/></svg></span>
         <span class="nav-label">Формирования</span>

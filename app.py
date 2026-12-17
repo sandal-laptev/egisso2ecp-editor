@@ -159,6 +159,45 @@ DOCS_META = [
 
 MAX_BYTES = 50 * 1024 * 1024
 ECP_LOCK = threading.RLock()
+
+# Реквизиты, общие для всех формирований (хранятся вне формирований, в data/)
+GLOBAL_COLUMNS = [
+    "ПоставщикИнформации",
+    "Решение_ОНМСЗ_ИдентификаторОНМСЗ",
+    "Решение_ОНМСЗ_РеквизитыОНМСЗ_ИНН",
+    "Решение_ОНМСЗ_РеквизитыОНМСЗ_КПП",
+    "Решение_ОНМСЗ_РеквизитыОНМСЗ_ОГРН",
+    "Решение_СведенияОНазначении_КодРегиона",
+    "Решение_СведенияОНазначении_ОКТМО",
+]
+
+
+def _global_store_path() -> Path:
+    env = os.environ.get("EGISSO2ECP_GLOBAL_STORE")
+    if env:
+        return Path(env)
+    return ECP_STORE.parent / "global_store.json"
+
+
+def _load_global_store() -> dict:
+    p = _global_store_path()
+    if p.is_file():
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                data.setdefault("settings", {})
+                return data
+        except (OSError, ValueError):
+            pass
+    return {"settings": {}}
+
+
+def _save_global_store(data: dict) -> None:
+    p = _global_store_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(p)
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = MAX_BYTES
 app.secret_key = os.environ.get("EGISSO2ECP_SECRET", "egisso2ecp-local-secret")
@@ -391,10 +430,30 @@ def _load_ecp_store() -> dict:
     store = ecp.load_store(path)
     if ecp.fix_snils_in_store(store):
         ecp.save_store(store, path)
+    global_settings = _load_global_store().get("settings") or {}
+    active_globals = {col for col in GLOBAL_COLUMNS if str(global_settings.get(col, "")).strip()}
+    for group in (store.get("groups") or {}).values():
+        settings = group.setdefault("settings", {})
+        for col in active_globals:
+            settings[col] = global_settings[col]
+        for rec in group.get("records") or []:
+            fields = rec.get("fields") or {}
+            for col in active_globals:
+                fields.pop(col, None)
     return store
 
 
 def _save_ecp_store(store: dict) -> None:
+    global_settings = _load_global_store().get("settings") or {}
+    active_globals = {col for col in GLOBAL_COLUMNS if str(global_settings.get(col, "")).strip()}
+    for group in (store.get("groups") or {}).values():
+        settings = group.get("settings") or {}
+        for col in active_globals:
+            settings.pop(col, None)
+        for rec in group.get("records") or []:
+            fields = rec.get("fields") or {}
+            for col in active_globals:
+                fields.pop(col, None)
     ecp.save_store(store, _current_store_path())
 
 
@@ -706,6 +765,7 @@ ERROR_COL_RE = re.compile(r"\b(?:Период|Связанное лицо)\s+(\d
 def _error_links(errors: list[str], schema: dict, group_code: str = "") -> list[dict]:
     cols = sorted(schema.get("columns", []), key=len, reverse=True)
     common_cols = set(ecp.GROUP_SETTING_COLUMNS)
+    global_cols = set(GLOBAL_COLUMNS)
     out = []
     for err in errors:
         text = str(err)
@@ -729,7 +789,8 @@ def _error_links(errors: list[str], schema: dict, group_code: str = "") -> list[
                 "target": target,
                 "targets": targets,
                 "repeat_index": repeat_index,
-                "common": bool(target and target in common_cols),
+                "global": bool(target and target in global_cols),
+                "common": bool(target and target in common_cols and target not in global_cols),
                 "group_code": group_code,
             }
         )
@@ -922,6 +983,37 @@ def ecp_reset():
         _journal_add(fresh, "reset", "Данные формирования очищены")
         _save_ecp_store(fresh)
     return redirect(url_for("ecp_upload", reset="1"))
+
+
+@app.get("/global")
+def global_settings():
+    schema = ecp.load_schema()
+    data = _load_global_store()
+    fields = [
+        f for f in ecp.group_setting_fields(schema) if f["csv"] in set(GLOBAL_COLUMNS)
+    ]
+    return render_template(
+        "global.html",
+        **_nav("global"),
+        fields=fields,
+        settings=data.get("settings") or {},
+        classifier_fields=_all_option_fields(),
+        saved=request.args.get("saved"),
+    )
+
+
+@app.post("/global")
+def global_save():
+    data = _load_global_store()
+    settings = data.setdefault("settings", {})
+    allowed = set(GLOBAL_COLUMNS)
+    for key, value in request.form.items():
+        if key.startswith("g__"):
+            col = key[3:]
+            if col in allowed:
+                settings[col] = value.strip()
+    _save_global_store(data)
+    return redirect(url_for("global_settings", saved="1"))
 
 
 @app.get("/formations")
@@ -1158,11 +1250,14 @@ def ecp_common():
         g["code"]: kmsz_rules.allowed_map((g["group"].get("settings") or {}).get("Решение_КодМСЗ", ""))
         for g in groups
     }
+    group_fields = [
+        f for f in ecp.group_setting_fields(schema) if f["csv"] not in set(GLOBAL_COLUMNS)
+    ]
     return render_template(
         "common.html",
         **_nav("common"),
         groups=groups,
-        group_fields=ecp.group_setting_fields(schema),
+        group_fields=group_fields,
         kinds=ecp.MEASURE_KINDS,
         options=_classifier_options(),
         classifier_fields=_all_option_fields(),
@@ -1220,7 +1315,7 @@ def ecp_record_page(rid: str):
     eff = ecp.effective_fields(rec, group)
     kind = (group.get("kind") or "").strip()
     doc_type = eff.get("Решение_ТипДокумента") or "3"
-    visible = ecp.visible_columns(schema, kind, doc_type)
+    visible = ecp.visible_columns(schema, kind, doc_type) - set(GLOBAL_COLUMNS)
     errors = ecp.validate_record(rec, group, schema)
     error_links = _error_links(errors, schema, code)
     progress = ecp.profile_progress(rec, group, schema)

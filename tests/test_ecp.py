@@ -221,6 +221,8 @@ def test_web_flow_three_stages():
     assert 'data-label="Получатель"' in html and 'data-label="Пакет"' in html
     rid = re.search(r"/record/([a-f0-9]+)", html).group(1)
 
+    r = client.post("/global", data=GROUP_FORM)
+    assert r.status_code == 302
     r = client.post("/common/1", data=GROUP_FORM)
     assert r.status_code == 302
     common_html = client.get("/common").data.decode("utf-8")

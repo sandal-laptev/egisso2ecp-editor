@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_macros.html" import classifier_combo, field_help, field_ref with context %}
+{% block title %}Общие реквизиты — egisso2ecp-editor{% endblock %}
+{% block content %}
+<p class="lead">Реквизиты поставщика информации, ОНМСЗ, региона и ОКТМО. Наследуются всеми формированиями и хранятся вне их.</p>
+{% if saved %}<div class="alert ok compact">Сохранено</div>{% endif %}
+
+<section class="group-card" id="global-settings">
+  <form class="form-block" method="post" action="{{ url_for('global_save') }}">
+    <div class="grid-fields">
+      {% for f in fields %}
+      {% set val = settings.get(f.csv, '') %}
+      <label data-field="{{ f.csv }}">
+        <span>{{ field_label(f) }} {{ field_help(f) }} {{ field_ref(f) }}
+          {% if f.required.startswith('Да') or ('обязательно, если заполнен' in f.required and 'если не заполнен' not in f.required) %}&nbsp;<span class="req">*</span>{% endif %}
+          {% set hint = field_hint(f) %}{% if hint %}<small class="field-hint">{{ hint }}</small>{% endif %}
+        </span>
+        {% if f.csv in classifier_fields %}
+          {{ classifier_combo('g__' ~ f.csv, f.csv, val, url_for('classifiers_search', field=f.csv)) }}
+        {% else %}
+          <input type="text" name="g__{{ f.csv }}" value="{{ val }}" placeholder="{{ f.csv }}" title="{{ f.csv }}">
+        {% endif %}
+      </label>
+      {% endfor %}
+    </div>
+    <button type="submit" class="primary">Сохранить общие реквизиты</button>
+  </form>
+</section>
+
+<script>
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var focus = params.get("focus");
+  if (!focus) return;
+  var fields = focus.split(",").filter(Boolean);
+  var root = document.getElementById("global-settings") || document;
+  var targets = [];
+  fields.forEach(function (field) {
+    var el = root.querySelector('[data-field="' + field + '"]');
+    if (el) targets.push(el);
+  });
+  if (!targets.length) return;
+  targets[0].scrollIntoView({block: "center"});
+  var input = targets[0].querySelector(".combo-input, input:not([type=hidden]), select, textarea");
+  if (input) input.focus({preventScroll: true});
+  targets.forEach(function (target) {
+    target.classList.add("field-flash");
+    setTimeout(function () { target.classList.remove("field-flash"); }, 2200);
+  });
+})();
+</script>
+{% endblock %}

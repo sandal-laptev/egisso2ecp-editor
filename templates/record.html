@@ -41,7 +41,7 @@
 {% if error_links %}
 <div class="err-list">
   <strong>Нужно исправить ({{ error_links|length }})</strong>
-  <ul>{% for e in error_links %}<li>{{ e.text }}{% if e.target %}{% if e.common %} <span class="err-common-hint">в общих данных</span> <a class="err-common-link" href="{{ url_for('ecp_common', focus=e.targets|join(',')) }}#group-{{ e.group_code }}" target="_blank" rel="noopener" title="Открыть общие данные в новой вкладке">→</a>{% else %} <a class="err-jump" href="#field-{{ e.target }}" data-field-target="{{ e.targets|join(',') }}" data-repeat-index="{{ e.repeat_index }}" title="Перейти к полю">→</a>{% endif %}{% endif %}</li>{% endfor %}</ul>
+  <ul>{% for e in error_links %}<li>{{ e.text }}{% if e.target %}{% if e.global %} <span class="err-common-hint">в общих реквизитах</span> <a class="err-common-link" href="{{ url_for('global_settings', focus=e.targets|join(',')) }}" target="_blank" rel="noopener" title="Открыть общие реквизиты в новой вкладке">→</a>{% elif e.common %} <span class="err-common-hint">в общих данных</span> <a class="err-common-link" href="{{ url_for('ecp_common', focus=e.targets|join(',')) }}#group-{{ e.group_code }}" target="_blank" rel="noopener" title="Открыть общие данные в новой вкладке">→</a>{% else %} <a class="err-jump" href="#field-{{ e.target }}" data-field-target="{{ e.targets|join(',') }}" data-repeat-index="{{ e.repeat_index }}" title="Перейти к полю">→</a>{% endif %}{% endif %}</li>{% endfor %}</ul>
 </div>
 {% endif %}
 

@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}egisso2ecp-editor{% endblock %}</title>
   <script>try{if(localStorage.getItem('egisso_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
+  <link rel="manifest" href="{{ url_for('pwa_manifest') }}">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="egisso2ecp">
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='icons/icon-192.png') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon-180.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script>try{if(localStorage.getItem('egisso_sidebar_collapsed')==='1')document.documentElement.classList.add('sidebar-collapsed');}catch(e){}</script>
 </head>
@@ -330,6 +337,13 @@
     if (e.key === 'Escape' && drawer.classList.contains('open')) closeDocs();
   });
 })();
+</script>
+<script>
+if ('serviceWorker' in navigator && !document.body.classList.contains('embed-mode')) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('{{ url_for('pwa_sw') }}').catch(function () {});
+  });
+}
 </script>
 </body>
 </html>

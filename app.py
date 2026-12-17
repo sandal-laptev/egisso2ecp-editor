@@ -1779,6 +1779,21 @@ def docs_image(filename: str):
     return send_from_directory(DOCS_DIR / "img", filename)
 
 
+@app.get("/manifest.webmanifest")
+def pwa_manifest():
+    return send_from_directory(
+        app.static_folder, "manifest.webmanifest", mimetype="application/manifest+json"
+    )
+
+
+@app.get("/sw.js")
+def pwa_sw():
+    resp = send_from_directory(app.static_folder, "sw.js", mimetype="application/javascript")
+    resp.headers["Service-Worker-Allowed"] = "/"
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 @app.post("/classifiers/reset")
 def classifiers_reset():
     key = (request.form.get("key") or "").strip()

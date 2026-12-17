@@ -113,7 +113,7 @@
           {% set v = occ.get(f.csv, '') %}
                     <label data-field="{{ f.csv }}" data-repeat-group="{{ rg }}" data-repeat-index="{{ idx }}">
             <span>{{ field_label(f) }} {{ field_help(f) }} {{ field_ref(f) }}
-              {% if f.csv in required_cols or f.required.startswith('Да') %}&nbsp;<span class="req">*</span>{% endif %}
+              {% if f.csv in required_cols %}&nbsp;<span class="req">*</span>{% endif %}
               {% set hint = field_hint(f) %}{% if hint %}<small class="field-hint">{{ hint }}</small>{% endif %}
             </span>
             {% set opts = options.get(f.csv) %}
@@ -189,7 +189,7 @@
       {% set v = eff.get(f.csv, '') %}
             <label data-field="{{ f.csv }}">
         <span>{{ field_label(f) }} {{ field_help(f) }} {{ field_ref(f) }}
-          {% if f.csv in required_cols or f.required.startswith('Да') %}&nbsp;<span class="req">*</span>{% endif %}
+          {% if f.csv in required_cols %}&nbsp;<span class="req">*</span>{% endif %}
           {% set hint = field_hint(f) %}{% if hint %}<small class="field-hint">{{ hint }}</small>{% endif %}
         </span>
         {% set opts = options.get(f.csv) %}

@@ -8,6 +8,10 @@ services:
     environment:
       EGISSO2ECP_SECRET: "${EGISSO2ECP_SECRET:-egisso2ecp-local-secret}"
       WEBFIOSPLIT_ECP_STORE: /app/data/ecp_store.json
+      # auto — сгенерировать самоподписанный сертификат при первом старте; off — обычный HTTP
+      EGISSO2ECP_TLS: "${EGISSO2ECP_TLS:-auto}"
+      # добавьте сюда IP/домен, по которому открывают приложение, например: 192.168.6.100,egisso.local
+      EGISSO2ECP_TLS_HOSTS: "${EGISSO2ECP_TLS_HOSTS:-localhost,127.0.0.1}"
     user: "${EGISSO2ECP_UID:-1000}:${EGISSO2ECP_GID:-1000}"
     volumes:
       - ./data:/app/data

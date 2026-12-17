@@ -144,6 +144,12 @@ docker compose up -d
 `EGISSO2ECP_HOST_PORT=18088 docker compose up -d`.
 Если системный сервис уже занимает 8088, задайте другой порт или остановите сервис.
 
+По умолчанию контейнер сам генерирует самоподписанный TLS-сертификат при первом
+старте (в `data/certs/`, ключ и сертификат уникальны для развёртывания) и
+запускает gunicorn по HTTPS. Укажите IP/домен для SAN:
+`EGISSO2ECP_TLS_HOSTS=192.168.6.100,egisso.local docker compose up -d`.
+Отключить TLS (обычный HTTP): `EGISSO2ECP_TLS=off docker compose up -d`.
+
 ## Тесты
 
 ```bash

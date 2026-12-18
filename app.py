@@ -32,10 +32,7 @@ from flask import (
     url_for,
 )
 
-import ecp
-import kmsz_rules
-import classifiers
-import storage
+from src import ecp, kmsz_rules, classifiers, storage
 
 BASE_DIR = Path(__file__).resolve().parent
 ECP_STORE = Path(

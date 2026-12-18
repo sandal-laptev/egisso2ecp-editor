@@ -13,10 +13,7 @@ from pathlib import Path
 import pytest
 
 import app as webapp
-import classifiers
-import ecp
-import kmsz_rules
-import storage
+from src import classifiers, ecp, kmsz_rules, storage
 
 import test_ecp as te  # noqa: E402 — общие фикстуры строк выгрузки
 

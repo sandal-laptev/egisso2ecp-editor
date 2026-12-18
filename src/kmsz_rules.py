@@ -4,9 +4,9 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-import classifiers
+from src import classifiers
 
-RULES_PATH = Path(__file__).resolve().parent / "classifiers" / "defaults" / "kmszRules.csv"
+RULES_PATH = Path(__file__).resolve().parent.parent / "classifiers" / "defaults" / "kmszRules.csv"
 
 _CACHE: dict = {}
 

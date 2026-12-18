@@ -14,9 +14,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-import storage
+from src import storage
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent.parent  # корень проекта (src/..)
 CLASSIFIERS_DIR = Path(
     os.environ.get("EGISSO2ECP_CLASSIFIERS", str(BASE_DIR / "data" / "classifiers"))
 )
@@ -414,7 +414,7 @@ MAX_FETCH_PAGE_BYTES = 64 * 1024 * 1024
 def _reset_kmsz_cache() -> None:
     """Сбрасывает кэш правил КМСЗ (зависит от названий классификаторов)."""
     try:
-        import kmsz_rules
+        from src import kmsz_rules
 
         kmsz_rules.reset_cache()
     except Exception:  # noqa: BLE001

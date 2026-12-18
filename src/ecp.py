@@ -16,11 +16,9 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, date
 from pathlib import Path
 
-import classifiers
-import kmsz_rules
-import storage
+from src import classifiers, kmsz_rules, storage
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent.parent  # корень проекта (src/..)
 SCHEMA_PATH = BASE_DIR / "ecp_schema.json"
 DICT_PATH = BASE_DIR / "ecp_dictionaries.json"
 STORE_PATH = Path(

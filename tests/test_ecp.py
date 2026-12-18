@@ -9,10 +9,7 @@ from pathlib import Path
 
 import pytest
 
-import ecp
-import classifiers
-import kmsz_rules
-import storage
+from src import ecp, classifiers, kmsz_rules, storage
 
 import app as webapp  # noqa: E402
 

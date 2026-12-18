@@ -73,6 +73,13 @@ DOCS_META = [
         "section": "docs",
     },
     {
+        "slug": "instrukciya-razmeshchenie-mszp",
+        "title": "Инструкция ЕЦП: размещение сведений о МСЗ(П)",
+        "file": "instrukciya-razmeshchenie-mszp.md",
+        "note": "Внесение исторических решений в ЕЦП: роль, поля, периоды, пакет и подписание УКЭП.",
+        "section": "docs",
+    },
+    {
         "slug": "ecp-sources",
         "title": "Источники ЕЦП на сайте СФР",
         "file": "ecp-sources.md",

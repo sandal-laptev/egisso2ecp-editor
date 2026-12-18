@@ -251,11 +251,20 @@
 <aside class="docs-drawer" id="docs-drawer" aria-hidden="true">
   <div class="docs-drawer-head">
     <div class="docs-drawer-nav">
+      <button type="button" class="docs-nav-btn" id="docs-home" aria-label="К списку документов" title="К списку документов">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>
+      </button>
       <button type="button" class="docs-nav-btn" id="docs-back" aria-label="Назад" title="Назад" disabled>←</button>
       <button type="button" class="docs-nav-btn" id="docs-forward" aria-label="Вперёд" title="Вперёд" disabled>→</button>
       <strong>Документация</strong>
     </div>
-    <button type="button" class="docs-drawer-close" id="docs-drawer-close" aria-label="Закрыть" title="Закрыть">✕</button>
+    <div class="docs-drawer-tools">
+      <form class="docs-drawer-search" id="docs-drawer-search">
+        <input type="text" id="docs-drawer-q" placeholder="Поиск" autocomplete="off">
+        <button type="submit" class="primary btn-small">Найти</button>
+      </form>
+      <button type="button" class="docs-drawer-close" id="docs-drawer-close" aria-label="Закрыть" title="Закрыть">✕</button>
+    </div>
   </div>
   <iframe id="docs-frame" data-src="{{ url_for('docs_index', embed='1') }}" title="Документация"></iframe>
 </aside>
@@ -324,8 +333,12 @@
   var frame = document.getElementById('docs-frame');
   var backBtn = document.getElementById('docs-back');
   var fwdBtn = document.getElementById('docs-forward');
+  var homeBtn = document.getElementById('docs-home');
+  var searchForm = document.getElementById('docs-drawer-search');
+  var searchInput = document.getElementById('docs-drawer-q');
   if (!drawer || !tab) return;
   var docsPageTpl = "{{ url_for('docs_page', slug='__SLUG__', embed='1') }}";
+  var docsHomeUrl = "{{ url_for('docs_index', embed='1') }}";
   var stack = [];
   var pos = -1;
   var jumping = false;
@@ -367,6 +380,26 @@
   }
   if (backBtn) backBtn.addEventListener('click', function () { goStack(pos - 1); });
   if (fwdBtn) fwdBtn.addEventListener('click', function () { goStack(pos + 1); });
+  if (homeBtn) homeBtn.addEventListener('click', function () {
+    if (frame) frame.src = docsHomeUrl;
+  });
+  if (searchForm) searchForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!frame || !searchInput) return;
+    var q = searchInput.value.trim();
+    if (!q) return;
+    var path = '';
+    try { path = frame.contentWindow.location.pathname || ''; } catch (err) {}
+    if (path.indexOf('/docs/') === 0 && path.indexOf('/docs/img/') !== 0) {
+      try {
+        if (typeof frame.contentWindow.__docFind === 'function') {
+          frame.contentWindow.__docFind(q);
+          return;
+        }
+      } catch (err) {}
+    }
+    frame.src = docsHomeUrl + '&q=' + encodeURIComponent(q);
+  });
   function openDocs(slug) {
     if (frame) {
       if (slug) {

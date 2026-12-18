@@ -163,9 +163,16 @@ def test_docs_internal_links_keep_embed_and_toolbar():
     assert "/docs/instrukciya-razmeshchenie-mszp?embed=1" in page
     assert "/docs/arhivnye-naznacheniya?embed=1" in page
     # тулбар и кнопки истории в шторке
-    assert "docs-toolbar" in page
-    assert "Поиск в документе" in page
-    assert 'id="docs-back"' in client.get("/upload").get_data(as_text=True)
+    assert "docs-toolbar" not in page
+    base_html = client.get("/upload").get_data(as_text=True)
+    assert 'id="docs-back"' in base_html
+    assert 'id="docs-forward"' in base_html
+    assert 'id="docs-home"' in base_html
+    assert 'id="docs-drawer-q"' in base_html
+    # при отдельном открытии страницы панель с локальным поиском остаётся
+    standalone = client.get("/docs/istoricheskie-svedeniya").get_data(as_text=True)
+    assert "docs-toolbar" in standalone
+    assert "Поиск в документе" in standalone
     # вне embed — обычные ссылки без embed
     page2 = client.get("/docs/istoricheskie-svedeniya").get_data(as_text=True)
     assert "/docs/instrukciya-razmeshchenie-mszp" in page2

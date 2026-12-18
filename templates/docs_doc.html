@@ -14,14 +14,16 @@
 {% block content %}
 {% set embed = request.args.get('embed') == '1' %}
 {% set eq = '?embed=1' if embed else '' %}
+{% if not embed %}
 <div class="ecp-top docs-toolbar">
-  <a class="button btn-small" href="{{ url_for('docs_index') }}{{ eq }}">← к списку документов</a>
+  <a class="button btn-small" href="{{ url_for('docs_index') }}">← к списку документов</a>
   <form class="inline-form docs-search-form js-doc-find" method="get" action="#">
     <input type="text" name="q" id="doc-find-input" placeholder="Поиск в документе" autocomplete="off">
     <button type="submit" class="primary btn-small">Найти</button>
     <span class="muted doc-find-status" id="doc-find-status" aria-live="polite"></span>
   </form>
 </div>
+{% endif %}
 
 <div class="docs-layout">
   <aside class="docs-toc">
@@ -36,8 +38,9 @@
   if (!form) return;
   var input = form.querySelector('input[name="q"]');
   var status = document.getElementById('doc-find-status');
+  if (!status) status = { textContent: '' };
   var article = document.querySelector('.doc-content');
-  if (!input || !status || !article) return;
+  if (!input || !article) return;
   var matches = [];
   var idx = -1;
   var lastQ = '';
@@ -93,6 +96,15 @@
     idx = (idx + 1) % matches.length;
     show();
   }
+  window.__docFind = function (q) {
+    var val = (q == null ? '' : String(q)).trim();
+    if (!val) return false;
+    input.value = val;
+    lastQ = '';
+    idx = -1;
+    findNext();
+    return matches.length > 0;
+  };
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     findNext();

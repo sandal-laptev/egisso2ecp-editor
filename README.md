@@ -133,16 +133,24 @@
 
 ## Запуск
 
-Приложение требует секрет сессии и учётные записи (кроме явного dev-режима):
+Приложение требует секрет сессии и учётные записи (кроме явного dev-режима).
+Настройки хранятся в файле `egisso2ecp-editor.env` в корне проекта (он в
+`.gitignore`); шаблон — `example.egisso2ecp-editor.env`:
 
 ```bash
-export EGISSO2ECP_SECRET="$(openssl rand -hex 32)"
-export EGISSO2ECP_USER=editor
-export EGISSO2ECP_PASSWORD='сильный пароль'
+cp example.egisso2ecp-editor.env egisso2ecp-editor.env
+# заполните EGISSO2ECP_SECRET, пользователей и пароли
 python3 -m venv venv && . venv/bin/activate
 pip install -r requirements.txt
+set -a; . ./egisso2ecp-editor.env; set +a
 PORT=8088 python3 app.py
 ```
+
+Для systemd добавлен drop-in `/etc/systemd/system/egisso2ecp-editor.service.d/env.conf`
+с `EnvironmentFile=/home/sysadmin/projects/egisso2ecp-editor/egisso2ecp-editor.env`.
+После заполнения файла: `systemctl restart egisso2ecp-editor`.
+Для systemd без HTTPS-прокси в файле должно быть `EGISSO2ECP_TLS=off`,
+иначе cookie сессии не будет отправляться по HTTP.
 
 systemd: `systemctl status egisso2ecp-editor` (порт 8088).
 
@@ -164,7 +172,8 @@ systemd: `systemctl status egisso2ecp-editor` (порт 8088).
 
 ## Запуск в Docker
 
-Создайте `.env` рядом с `docker-compose.yml`:
+Скопируйте `example.egisso2ecp-editor.env` в `egisso2ecp-editor.env` рядом с
+`docker-compose.yml` и заполните секрет и пользователей (файл в `.gitignore`):
 
 ```dotenv
 EGISSO2ECP_SECRET=<длинный случайный секрет>
@@ -175,8 +184,8 @@ EGISSO2ECP_ADMIN_PASSWORD=<пароль администратора>
 ```
 
 ```bash
-docker compose build
-docker compose up -d
+docker compose --env-file egisso2ecp-editor.env build
+docker compose --env-file egisso2ecp-editor.env up -d
 ```
 
 Приложение слушает `8088` (gunicorn), данные, журналы и снимки — в `./data`

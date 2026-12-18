@@ -5,3 +5,5 @@ venv/
 data/
 AUDIT_REPORT.md
 FIX_CHECKLIST.md
+egisso2ecp-editor.env
+.env

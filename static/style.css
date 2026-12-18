@@ -127,6 +127,7 @@ a { color: var(--accent); }
 .drop-hint { font-size: 13px; color: var(--muted); font-weight: 400; }
 
 input[type="text"],
+input[type="password"],
 input[type="date"],
 input[type="number"],
 input[type="file"],
@@ -142,6 +143,7 @@ textarea {
   line-height: 1.35;
 }
 input[type="text"]:focus,
+input[type="password"]:focus,
 input[type="date"]:focus,
 input[type="number"]:focus,
 select:focus,
@@ -1025,6 +1027,7 @@ body.embed-mode .export-backdrop { display: none !important; }
 :root[data-theme="dark"] .history-drawer-tab:hover,
 :root[data-theme="dark"] .export-drawer-tab:hover { background: #233a63; border-color: #35578f; }
 :root[data-theme="dark"] input[type="text"],
+:root[data-theme="dark"] input[type="password"],
 :root[data-theme="dark"] input[type="date"],
 :root[data-theme="dark"] input[type="number"],
 :root[data-theme="dark"] input[type="file"],

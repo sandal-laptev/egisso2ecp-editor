@@ -250,7 +250,11 @@
 <div class="docs-backdrop" id="docs-backdrop"></div>
 <aside class="docs-drawer" id="docs-drawer" aria-hidden="true">
   <div class="docs-drawer-head">
-    <strong>Документация</strong>
+    <div class="docs-drawer-nav">
+      <button type="button" class="docs-nav-btn" id="docs-back" aria-label="Назад" title="Назад" disabled>←</button>
+      <button type="button" class="docs-nav-btn" id="docs-forward" aria-label="Вперёд" title="Вперёд" disabled>→</button>
+      <strong>Документация</strong>
+    </div>
     <button type="button" class="docs-drawer-close" id="docs-drawer-close" aria-label="Закрыть" title="Закрыть">✕</button>
   </div>
   <iframe id="docs-frame" data-src="{{ url_for('docs_index', embed='1') }}" title="Документация"></iframe>
@@ -318,8 +322,51 @@
   var close = document.getElementById('docs-drawer-close');
   var backdrop = document.getElementById('docs-backdrop');
   var frame = document.getElementById('docs-frame');
+  var backBtn = document.getElementById('docs-back');
+  var fwdBtn = document.getElementById('docs-forward');
   if (!drawer || !tab) return;
   var docsPageTpl = "{{ url_for('docs_page', slug='__SLUG__', embed='1') }}";
+  var stack = [];
+  var pos = -1;
+  var jumping = false;
+  function frameLoc() {
+    try {
+      var w = frame && frame.contentWindow;
+      if (!w || !w.location) return '';
+      return w.location.pathname + w.location.search + w.location.hash;
+    } catch (e) { return ''; }
+  }
+  function syncNav() {
+    if (backBtn) backBtn.disabled = pos <= 0;
+    if (fwdBtn) fwdBtn.disabled = pos >= stack.length - 1;
+  }
+  function recordLoc() {
+    var loc = frameLoc();
+    if (!loc) return;
+    if (jumping) { jumping = false; syncNav(); return; }
+    if (pos >= 0 && stack[pos] === loc) { syncNav(); return; }
+    stack = stack.slice(0, pos + 1);
+    stack.push(loc);
+    pos = stack.length - 1;
+    syncNav();
+  }
+  function goStack(n) {
+    if (n < 0 || n >= stack.length) return;
+    pos = n;
+    jumping = true;
+    frame.src = stack[pos];
+    syncNav();
+  }
+  if (frame) {
+    frame.addEventListener('load', function () {
+      recordLoc();
+      try {
+        frame.contentWindow.addEventListener('hashchange', function () { recordLoc(); });
+      } catch (e) {}
+    });
+  }
+  if (backBtn) backBtn.addEventListener('click', function () { goStack(pos - 1); });
+  if (fwdBtn) fwdBtn.addEventListener('click', function () { goStack(pos + 1); });
   function openDocs(slug) {
     if (frame) {
       if (slug) {

@@ -459,3 +459,7 @@
 ## Источник
 
 Официальный раздел ЕЦП на сайте СФР: https://sfr.gov.ru/projects/edinaya_centralizovannaya_cifrovaya_platforma_v_socialnoj_sfere/
+
+## См. также
+
+- [Источники ЕЦП на сайте СФР](doc:ecp-sources)

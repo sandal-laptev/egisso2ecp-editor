@@ -156,6 +156,20 @@ def test_roles_viewer_readonly_admin_classifiers(monkeypatch):
     _logout(client)
 
 
+def test_docs_internal_links_keep_embed_and_toolbar():
+    client = webapp.app.test_client()
+    page = client.get("/docs/istoricheskie-svedeniya?embed=1").get_data(as_text=True)
+    # встроенный режим: внутренние ссылки ведут в тот же iframe
+    assert "/docs/instrukciya-razmeshchenie-mszp?embed=1" in page
+    assert "/docs/arhivnye-naznacheniya?embed=1" in page
+    # тулбар и кнопки истории в шторке
+    assert "docs-toolbar" in page
+    assert 'id="docs-back"' in client.get("/upload").get_data(as_text=True)
+    # вне embed — обычные ссылки без embed
+    page2 = client.get("/docs/istoricheskie-svedeniya").get_data(as_text=True)
+    assert "/docs/instrukciya-razmeshchenie-mszp" in page2
+
+
 def test_corrupted_store_blocks_requests_and_preserves_file():
     webapp.ECP_STORE.write_text("{не json", encoding="utf-8")
     client = webapp.app.test_client()

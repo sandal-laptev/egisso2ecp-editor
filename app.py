@@ -2037,7 +2037,7 @@ def _docs_list() -> list[dict]:
     return docs
 
 
-def _render_markdown(text: str):
+def _render_markdown(text: str, embed: bool = False):
     def _link(match):
         url = match.group(1)
         tail = ""
@@ -2054,6 +2054,16 @@ def _render_markdown(text: str):
         extension_configs={"toc": {"slugify": slugify_unicode}},
     )
     html = md.convert(text)
+
+    def _doc_href(match):
+        slug = match.group(1)
+        anchor = match.group(2) or ""
+        url = url_for("docs_page", slug=slug)
+        if embed:
+            url += "?embed=1"
+        return 'href="' + url + anchor + '"'
+
+    html = re.sub(r'href="doc:([^"#]+)(#[^"]*)?"', _doc_href, html)
     html = html.replace("<table>", '<div class="table-wrap"><table>')
     html = html.replace("</table>", "</table></div>")
     return html, md.toc_tokens
@@ -2097,7 +2107,7 @@ def docs_index():
     items = []
     if not query:
         for doc in docs:
-            _html, toc = _render_markdown(doc["text"])
+            _html, toc = _render_markdown(doc["text"], embed=(request.args.get("embed") == "1"))
             items.append(
                 {
                     "slug": doc["slug"],
@@ -2125,7 +2135,9 @@ def docs_page(slug: str):
     path = DOCS_DIR / meta["file"]
     if not path.is_file():
         abort(404)
-    html, toc = _render_markdown(path.read_text(encoding="utf-8"))
+    html, toc = _render_markdown(
+        path.read_text(encoding="utf-8"), embed=(request.args.get("embed") == "1")
+    )
     return render_template(
         "docs_doc.html",
         **_nav("docs"),

@@ -340,3 +340,8 @@
 ## Источник
 
 Официальный раздел ЕЦП на сайте СФР: https://sfr.gov.ru/projects/edinaya_centralizovannaya_cifrovaya_platforma_v_socialnoj_sfere/
+
+## См. также
+
+- [Сценарий: исторические сведения](doc:istoricheskie-svedeniya)
+- [Инструкция ЕЦП: размещение сведений о МСЗ(П)](doc:instrukciya-razmeshchenie-mszp)

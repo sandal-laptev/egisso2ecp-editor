@@ -16,6 +16,7 @@ document.querySelectorAll('form.js-fetch').forEach(function (f) {
 {% if reset %}<div class="alert ok">Классификатор «{{ reset }}» возвращён к версии по умолчанию.</div>{% endif %}
 {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
 
+{% if is_admin %}
 <form class="form-card" action="{{ url_for('classifiers_upload') }}" method="post" enctype="multipart/form-data">
   <label class="file-field">
     <span>Классификатор</span>
@@ -33,6 +34,7 @@ document.querySelectorAll('form.js-fetch').forEach(function (f) {
     <button type="submit" class="primary">Загрузить / заменить</button>
   </div>
 </form>
+{% endif %}
 
 <div class="table-wrap"><table class="ecp-table">
   <thead>
@@ -51,6 +53,7 @@ document.querySelectorAll('form.js-fetch').forEach(function (f) {
         {% else %}<span class="badge-ok">по умолчанию</span>{% endif %}
       </td>
       <td>
+        {% if is_admin %}
         {% if s.url %}
         <form class="inline-form js-fetch" method="post" action="{{ url_for('classifiers_fetch', key=s.key) }}">
           <button type="submit" class="btn-small">Обновить из ЕСНСИ</button>
@@ -61,6 +64,7 @@ document.querySelectorAll('form.js-fetch').forEach(function (f) {
           <input type="hidden" name="key" value="{{ s.key }}">
           <button type="submit" class="btn-small">Вернуть по умолчанию</button>
         </form>
+        {% endif %}
         {% endif %}
       </td>
     </tr>

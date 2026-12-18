@@ -140,6 +140,23 @@ def test_roles_viewer_readonly_admin_classifiers(monkeypatch):
         "/global", data={"csrf_token": _csrf(client), "g__ПоставщикИнформации": "2"}
     )
     assert r.status_code == 302  # но редактировать данные может
+    page = client.get("/classifiers").get_data(as_text=True)
+    assert "Загрузить / заменить" not in page
+    assert "Обновить из ЕСНСИ" not in page
+    page = client.get("/formations").get_data(as_text=True)
+    assert "В архив" not in page
+    _logout(client)
+
+    _login(client, "boss", "bosspw")
+    page = client.get("/classifiers").get_data(as_text=True)
+    assert "Загрузить / заменить" in page
+    r = client.post(
+        "/formations", data={"csrf_token": _csrf(client), "title": "Второе"}
+    )
+    assert r.status_code == 302
+    page = client.get("/formations").get_data(as_text=True)
+    assert "В архив" in page
+    _logout(client)
 
 
 def test_corrupted_store_blocks_requests_and_preserves_file():

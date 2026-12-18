@@ -53,16 +53,18 @@
   {% if f.description %}<p>{{ f.description }}</p>{% endif %}
   <div class="ecp-top" style="margin-bottom:0">
     <button type="button" class="btn-small" data-open-journal data-fid="{{ f.id }}" data-title="{{ f.title }}">Журнал ({{ f.journal_count }})</button>
+    {% if can_edit %}
     <form class="inline-form" method="post" action="{{ url_for('formation_add_empty', fid=f.id) }}">
       <button type="submit" class="btn-small">Добавить пустую запись</button>
     </form>
+    {% endif %}
     {% if not f.is_current %}
     <form class="inline-form" method="post" action="{{ url_for('formation_switch') }}">
       <input type="hidden" name="formation_id" value="{{ f.id }}">
       <button type="submit" class="btn-small">Сделать текущим</button>
     </form>
     {% endif %}
-    {% if items|length > 1 %}
+    {% if is_admin and items|length > 1 %}
     <form class="inline-form" method="post" action="{{ url_for('formation_archive', fid=f.id) }}"
           onsubmit="return confirm('Переместить формирование «{{ f.title|e }}» в архив?');">
       <button type="submit" class="btn-small">В архив</button>
@@ -89,6 +91,7 @@
   {% if f.description %}<p>{{ f.description }}</p>{% endif %}
   <div class="ecp-top" style="margin-bottom:0">
     <button type="button" class="btn-small" data-open-journal data-fid="{{ f.id }}" data-title="{{ f.title }}">Журнал ({{ f.journal_count }})</button>
+    {% if is_admin %}
     <form class="inline-form" method="post" action="{{ url_for('formation_restore', fid=f.id) }}">
       <button type="submit" class="btn-small">Восстановить</button>
     </form>
@@ -96,6 +99,7 @@
           onsubmit="return confirm('Удалить формирование «{{ f.title|e }}» и его данные навсегда?');">
       <button type="submit" class="btn-small btn-danger">Удалить навсегда</button>
     </form>
+    {% endif %}
   </div>
 </section>
 {% endfor %}

@@ -664,6 +664,8 @@ def _inject_formations():
             "csrf_token": _csrf_token(),
             "current_user": _current_user(),
             "current_role_label": role_labels.get(role, role),
+            "is_admin": (not _auth_enabled()) or role == "admin",
+            "can_edit": (not _auth_enabled()) or role != "viewer",
         }
     except Exception:  # noqa: BLE001
         return {
@@ -673,6 +675,8 @@ def _inject_formations():
             "csrf_token": "",
             "current_user": "",
             "current_role_label": "",
+            "is_admin": False,
+            "can_edit": False,
         }
 
 

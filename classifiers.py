@@ -427,7 +427,10 @@ def _require_valid_csv(key: str, raw: bytes) -> None:
         raise ValueError(
             f"файл классификатора слишком большой ({len(raw)} байт, лимит {MAX_RAW_BYTES})"
         )
-    header, body = csv_matrix(raw)
+    try:
+        header, body = csv_matrix(raw)
+    except csv.Error as exc:
+        raise ValueError(f"файл классификатора {key} битый (не CSV): {exc}") from exc
     if not header or not body:
         raise ValueError(f"файл классификатора {key} пуст или не является CSV")
 

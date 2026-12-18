@@ -31,8 +31,10 @@ class LockTimeoutError(RuntimeError):
 
 _LOCK_TIMEOUT = float(os.environ.get("EGISSO2ECP_LOCK_TIMEOUT", "30"))
 
-# Реентерабельность внутри одного процесса: {str(path): depth}
-_HELD: dict[str, int] = {}
+# Реентерабельность: ключ — путь + идентификатор потока. Другой поток в том же
+# процессе берёт собственный flock (flock привязан к открытому файловому
+# дескриптору, поэтому потоки корректно блокируют друг друга).
+_HELD: dict[tuple[str, int], int] = {}
 _HELD_GUARD = threading.Lock()
 
 _BACKUP_KEEP = int(os.environ.get("EGISSO2ECP_BACKUP_KEEP", "10"))
@@ -44,9 +46,13 @@ def lock_path_for(path: Path) -> Path:
 
 @contextlib.contextmanager
 def locked(path: Path, timeout: float | None = None):
-    """Межпроцессная блокировка на файл. Вложенный вход в том же процессе — no-op."""
+    """Межпроцессная блокировка на файл.
+
+    Реентерабельна только для потока-владельца; другой поток в том же процессе
+    честно ожидает flock.
+    """
     timeout = _LOCK_TIMEOUT if timeout is None else timeout
-    key = str(path)
+    key = (str(path), threading.get_ident())
     with _HELD_GUARD:
         depth = _HELD.get(key, 0)
         _HELD[key] = depth + 1
@@ -81,7 +87,7 @@ def locked(path: Path, timeout: float | None = None):
         _release(key)
 
 
-def _release(key: str) -> None:
+def _release(key) -> None:
     with _HELD_GUARD:
         if _HELD.get(key, 0) <= 1:
             _HELD.pop(key, None)
@@ -90,13 +96,20 @@ def _release(key: str) -> None:
 
 
 def _backup(path: Path) -> None:
-    """Перед перезаписью сохраняет копию файла в backups/ с ротацией."""
+    """Перед перезаписью сохраняет копию файла в backups/ с ротацией.
+
+    Имя содержит микросекунды — серия записей в одну секунду даёт разные копии.
+    """
     if not path.is_file():
         return
     backup_dir = path.parent / "backups"
     backup_dir.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
+    stamp = time.strftime("%Y%m%d-%H%M%S") + "-%06d" % (time.time_ns() // 1000 % 1_000_000)
     target = backup_dir / f"{path.stem}-{stamp}.json"
+    counter = 0
+    while target.is_file():  # защита от коллизии в ту же микросекунду
+        counter += 1
+        target = backup_dir / f"{path.stem}-{stamp}-{counter}.json"
     try:
         shutil.copy2(path, target)
     except OSError:

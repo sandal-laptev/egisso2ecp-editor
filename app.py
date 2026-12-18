@@ -194,12 +194,27 @@ def _global_store_path() -> Path:
 def _load_global_store() -> dict:
     p = _global_store_path()
     if not p.is_file():
-        return {"settings": {}}
+        return {"settings": {}, "journal": []}
     data = storage.load_json(p)
     if not isinstance(data, dict):
         raise storage.StoreCorruptedError(f"файл хранилища {p} имеет неожиданную структуру")
     data.setdefault("settings", {})
+    data.setdefault("journal", [])
     return data
+
+
+def _global_journal_add(data: dict, kind: str, text: str) -> None:
+    entries = data.setdefault("journal", [])
+    entries.append(
+        {
+            "at": datetime.now().isoformat(timespec="seconds"),
+            "type": kind,
+            "text": text,
+            "user": _current_user(),
+        }
+    )
+    if len(entries) > 500:
+        del entries[:-500]
 
 
 def _save_global_store(data: dict) -> None:
@@ -209,6 +224,8 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = MAX_BYTES
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+# при TLS (в т.ч. самоподписанном) кука сессии — только по HTTPS
+app.config["SESSION_COOKIE_SECURE"] = os.environ.get("EGISSO2ECP_TLS", "auto").strip().lower() != "off"
 _DEV_MODE = os.environ.get("EGISSO2ECP_DEV") == "1"
 app.secret_key = os.environ.get("EGISSO2ECP_SECRET") or (
     "egisso2ecp-local-secret" if _DEV_MODE else ""
@@ -224,7 +241,7 @@ _ROLE_ENV = (
 )
 
 
-PUBLIC_ENDPOINTS = {"login_page", "login_do", "logout", "static", "pwa_manifest", "pwa_sw"}
+PUBLIC_ENDPOINTS = {"login_page", "login_do", "static", "pwa_manifest", "pwa_sw"}
 
 
 def _auth_enabled() -> bool:
@@ -568,6 +585,20 @@ def _load_ecp_store() -> dict:
     return store
 
 
+def _strip_hidden(store: dict) -> dict:
+    """Копия store без служебного ключа _hidden_globals (в файл не пишется)."""
+
+    def clean_rec(rec: dict) -> dict:
+        return {k: v for k, v in rec.items() if k != "_hidden_globals"}
+
+    out = dict(store)
+    out["groups"] = {
+        code: {**grp, "records": [clean_rec(r) for r in grp.get("records") or []]}
+        for code, grp in (store.get("groups") or {}).items()
+    }
+    return out
+
+
 def _save_ecp_store(store: dict) -> None:
     ecp.fix_snils_in_store(store)
     global_settings = _load_global_store().get("settings") or {}
@@ -577,10 +608,11 @@ def _save_ecp_store(store: dict) -> None:
         for col in active_globals:
             settings.pop(col, None)
     # локальные значения глобальных колонок сохраняем в файле, чтобы они
-    # не терялись при снятии глобальной настройки (D-16)
+    # не терялись при снятии глобальной настройки (D-16); служебный
+    # _hidden_globals в файл не попадает.
     _restore_globals(store, active_globals)
     try:
-        ecp.save_store(store, _current_store_path())
+        ecp.save_store(_strip_hidden(store), _current_store_path())
     finally:
         _hide_globals(store, active_globals)
 
@@ -1036,6 +1068,8 @@ def _groups_context() -> tuple[list[dict], int, int]:
 
 @app.get("/login")
 def login_page():
+    # выдать CSRF-токен ещё до входа, чтобы POST /login его проверял
+    _csrf_token()
     return render_template(
         "login.html",
         error=request.args.get("error"),
@@ -1045,6 +1079,13 @@ def login_page():
 
 @app.post("/login")
 def login_do():
+    if _auth_enabled():
+        token = request.form.get("csrf_token") or ""
+        expected = session.get("csrf_token") or ""
+        if not expected or not token or not hmac.compare_digest(str(token), str(expected)):
+            return redirect(
+                url_for("login_page", error="Сессия устарела — обновите страницу и повторите вход")
+            )
     username = (request.form.get("username") or "").strip()
     password = request.form.get("password") or ""
     entry = _users().get(username)
@@ -1194,12 +1235,22 @@ def global_save():
     with _locked(_global_store_path()):
         data = _load_global_store()
         settings = data.setdefault("settings", {})
+        before = dict(settings)
         allowed = set(GLOBAL_COLUMNS)
         for key, value in request.form.items():
             if key.startswith("g__"):
                 col = key[3:]
                 if col in allowed:
                     settings[col] = value.strip()
+        changed = [
+            c
+            for c in sorted(set(settings) | set(before))
+            if settings.get(c, "") != before.get(c, "")
+        ]
+        if changed:
+            _global_journal_add(
+                data, "global", "Изменены общие реквизиты: " + ", ".join(changed)
+            )
         _save_global_store(data)
     return redirect(url_for("global_settings", saved="1"))
 
@@ -1708,6 +1759,15 @@ def ecp_record_save(rid: str):
             col = key[3:]
             if col in leaf_cols and col not in repeated_cols:
                 fields[col] = value.strip()
+        # очистка полей, скрытых для выбранного типа/вида (R-02)
+        kind = (group.get("kind") or "").strip()
+        doc_type = fields.get("Решение_ТипДокумента") or "3"
+        visible = ecp.visible_columns(schema, kind, doc_type)
+        fields = {
+            col: v
+            for col, v in fields.items()
+            if col in visible or col in GLOBAL_COLUMNS
+        }
         rec["fields"] = fields
         rec["doc_type"] = fields.get("Решение_ТипДокумента") or "3"
         partial = (
@@ -1813,6 +1873,10 @@ def _prepare_export_requisites(store: dict, selected_ids: set[str], stamp: str) 
 
 @app.get("/export")
 def ecp_export():
+    if _auth_enabled() and session.get("role") == "viewer":
+        return jsonify(
+            {"error": "Экспорт изменяет хранилище (пометка выгрузки) — роль «просмотр» запрещена"}
+        ), 403
     code = (request.args.get("group") or "").strip()
     codes = [code] if code else None
     ids = {v for v in request.args.getlist("id") if v} or None
@@ -1911,7 +1975,10 @@ def classifiers_upload():
         return redirect(url_for("classifiers_page", error="Выберите файл .csv"))
     if key not in classifiers.MANIFEST:
         return redirect(url_for("classifiers_page", error="Неизвестный классификатор"))
-    classifiers.save_raw(key, upload.read())
+    try:
+        classifiers.save_raw(key, upload.read())
+    except (ValueError, OSError) as exc:
+        return redirect(url_for("classifiers_page", error=f"Файл не принят: {exc}"))
     return redirect(url_for("classifiers_page", saved=key))
 
 

@@ -363,7 +363,7 @@ def parse_date(value) -> str:
         except ValueError:
             return ""
         return f"{y:04d}-{mo:02d}-{d:02d}"
-    return text
+    return ""
 
 
 def parse_datetime(value) -> str:
@@ -917,7 +917,8 @@ def validate_record(record: dict, group: dict, schema: dict, today: date | None 
         errors.append("Код ОКТМО: ожидается 8 или 11 цифр (Решение_СведенияОНазначении_ОКТМО)")
 
     # основание «по заявлению» требует ИДЗаявления, кроме исторических сведений
-    if str(eff.get("Решение_СведенияОНазначении_ОснованиеРешения") or "").strip() == "1":
+    # (поле ОснованиеРешения существует только в блоке назначения — тип 3)
+    if doc_type == "3" and str(eff.get("Решение_СведенияОНазначении_ОснованиеРешения") or "").strip() == "1":
         historical = str(eff.get("Решение_СведенияОНазначении_ПризнакИсторическихДанных") or "").strip().lower()
         if historical not in ("true", "1") and not eff.get("Решение_СведенияОНазначении_ИДЗаявления"):
             errors.append(
@@ -1311,6 +1312,9 @@ def build_export(
 
     for code, group, rec in selected:
         eff = _prepared_eff(rec, group, stamp)
+        kind = (group.get("kind") or "").strip()
+        dt = eff.get("Решение_ТипДокумента") or "3"
+        visible = visible_columns(schema, kind, dt)
         rrow = blank_row()
         for meta in schema["leaves"]:
             col = meta["csv"]
@@ -1319,6 +1323,8 @@ def build_export(
                 "ИДПакета",
                 "КоличествоЗаписей",
             ):
+                continue
+            if col not in visible:
                 continue
             value = eff.get(col, "")
             set_cell(rrow, col, _fmt_export_value(meta, value))
@@ -1332,8 +1338,10 @@ def build_export(
             rg_cols = [
                 m["csv"]
                 for m in schema["leaves"]
-                if m.get("repeat_group") == rg
+                if m.get("repeat_group") == rg and m["csv"] in visible
             ]
+            if not rg_cols:
+                continue
             for occ in occurrences:
                 if not any(occ.get(c) for c in rg_cols):
                     continue
@@ -1432,6 +1440,9 @@ def build_xml(
     context_cols = {"ПоставщикИнформации", "ИДПакета", "КоличествоЗаписей"}
     for code, group, rec in selected:
         eff = _prepared_eff(rec, group, stamp)
+        kind = (group.get("kind") or "").strip()
+        dt = eff.get("Решение_ТипДокумента") or "3"
+        visible = visible_columns(schema, kind, dt)
         rec_el = ET.SubElement(mszsr, _q("ns0", "Решение"))
         ET.SubElement(rec_el, _q("ns0", "ИДЗаписи")).text = str(
             eff.get("Решение_ИДЗаписи") or ""
@@ -1448,6 +1459,9 @@ def build_xml(
                 emitted.add(rg)
                 rep_tok, parent_toks, leaves = _repeat_tokens(schema, rg)
                 if not rep_tok:
+                    continue
+                leaves = [m for m in leaves if m["csv"] in visible]
+                if not leaves:
                     continue
                 parent_el = _ensure_path(rec_el, parent_toks, "ns0")
                 for occ in (rec.get("repeats") or {}).get(rg) or []:
@@ -1471,6 +1485,8 @@ def build_xml(
                 "Решение_ИДЗаписи",
                 "Решение_ТипДокумента",
             ):
+                continue
+            if col not in visible:
                 continue
             value = eff.get(col, "")
             if value in (None, ""):

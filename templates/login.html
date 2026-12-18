@@ -24,6 +24,9 @@
       {% if next_url %}
       <input type="hidden" name="next" value="{{ next_url }}">
       {% endif %}
+      {% if csrf_token %}
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% endif %}
       <button type="submit" class="primary">Войти</button>
     </form>
   </main>

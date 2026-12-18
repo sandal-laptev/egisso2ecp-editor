@@ -1,15 +1,21 @@
 """Тесты приложения: аутентификация, CSRF, роли, целостность данных."""
 from __future__ import annotations
 
+import csv
 import io
 import json
 import multiprocessing
 import re
+import tempfile
+import threading
 from pathlib import Path
+
+import pytest
 
 import app as webapp
 import classifiers
 import ecp
+import kmsz_rules
 import storage
 
 import test_ecp as te  # noqa: E402 — общие фикстуры строк выгрузки
@@ -24,7 +30,18 @@ def _auth_client(monkeypatch, admin=True):
 
 
 def _login(client, username="admin", password="secret"):
-    return client.post("/login", data={"username": username, "password": password})
+    # GET /login выдаёт CSRF-токен в сессию
+    client.get("/login")
+    with client.session_transaction() as sess:
+        token = sess.get("csrf_token", "")
+    return client.post(
+        "/login",
+        data={"username": username, "password": password, "csrf_token": token},
+    )
+
+
+def _logout(client):
+    return client.post("/logout", data={"csrf_token": _csrf(client)})
 
 
 def _csrf(client):
@@ -61,7 +78,7 @@ def test_login_required_for_all_pages(monkeypatch):
     assert r.status_code == 302
     assert client.get("/upload").status_code == 200
     # выход снова закрывает доступ
-    client.post("/logout")
+    _logout(client)
     assert client.get("/upload").status_code == 302
 
 
@@ -79,7 +96,7 @@ def test_csrf_required_for_posts(monkeypatch):
     )
     assert r.status_code == 302
     # страница входа содержит токен для форм
-    client.post("/logout")
+    _logout(client)
     assert client.get("/login").status_code == 200
 
 
@@ -96,7 +113,9 @@ def test_roles_viewer_readonly_admin_classifiers(monkeypatch):
     assert client.get("/upload").status_code == 200
     r = client.post("/global", data={"csrf_token": _csrf(client)})
     assert r.status_code == 403  # просмотрщик не меняет данные
-    client.post("/logout")
+    r = client.get("/export")
+    assert r.status_code == 403  # экспорт меняет store — просмотрщику нельзя
+    _logout(client)
 
     _login(client, "boss", "bosspw")
     r = client.post(
@@ -110,7 +129,7 @@ def test_roles_viewer_readonly_admin_classifiers(monkeypatch):
         "/classifiers/fetch/actionTypesMSZ", data={"csrf_token": _csrf(client)}
     )
     assert r.status_code == 302  # админ управляет классификаторами
-    client.post("/logout")
+    _logout(client)
 
     _login(client, "ed", "edpw")
     r = client.post(
@@ -259,3 +278,235 @@ def test_record_save_deletes_removed_repeat_rows():
     rec2 = _store_record(rid)
     assert rec2["repeats"].get("3.11.1.6", []) == []
     assert rec2["repeats"]["3.11.1.7"][0].get("occ_id")
+
+
+# --- остаточные замечания R-01…R-07 -----------------------------------------
+
+
+def test_locked_is_thread_safe(tmp_path):
+    p = tmp_path / "counter.json"
+    p.write_text('{"n": 0}', encoding="utf-8")
+    errors: list[BaseException] = []
+
+    def worker():
+        try:
+            for _ in range(500):
+                with storage.locked(p):
+                    data = storage.load_json(p, {"n": 0})
+                    data["n"] = data.get("n", 0) + 1
+                    storage.atomic_write_text(p, json.dumps(data, ensure_ascii=False))
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=60)
+    assert not errors
+    data = json.loads(p.read_text(encoding="utf-8"))
+    assert data["n"] == 2000
+
+
+def test_locked_reentrant_only_for_owner_thread(tmp_path):
+    p = tmp_path / "store.json"
+    p.write_text('{"n": 0}', encoding="utf-8")
+    with storage.locked(p):
+        with storage.locked(p):
+            storage.atomic_write_text(p, '{"n": 1}')
+    assert json.loads(p.read_text(encoding="utf-8")) == {"n": 1}
+
+
+def test_type_switch_drops_hidden_fields():
+    client = webapp.app.test_client()
+    rid = _upload_and_fill(client)
+    rec = _store_record(rid)
+    assert (
+        rec["fields"].get("Решение_СведенияОНазначении_ПризнакИсторическихДанных")
+        == "true"
+    )
+    # переключаем запись с типа 3 на тип 4 (отказ)
+    form = {
+        "f__Решение_ТипДокумента": "4",
+        "f__Решение_Получатель_СНИЛС": "022-750-024 04",
+        "f__Решение_РеквизитыРешения_НомерРешения": "42-1",
+        "f__Решение_РеквизитыРешения_ДатаРешения": "2016-09-22",
+        "f__Решение_СведенияОбОтказе_ПричинаОтказа": "1",
+    }
+    r = client.post(f"/record/{rid}", data=form)
+    assert r.status_code == 302
+    rec2 = _store_record(rid)
+    assert "Решение_СведенияОНазначении_ПризнакИсторическихДанных" not in rec2["fields"]
+    # выгрузка не содержит скрытых полей (в т.ч. из общих настроек группы)
+    r = client.get(f"/export?id={rid}&format=csv")
+    assert r.status_code == 200
+    table = list(csv.reader(io.StringIO(r.data.decode("utf-8-sig")), delimiter=";"))
+    recrow = {table[0][i]: v for i, v in enumerate(table[2]) if v}
+    assert "Решение_СведенияОНазначении_ОснованиеРешения" not in recrow
+    assert "Решение_СведенияОНазначении_ПризнакИсторическихДанных" not in recrow
+    assert recrow["Решение_СведенияОбОтказе_ПричинаОтказа"] == "1"
+
+
+def test_classifier_upload_broken_file_redirects_with_error(monkeypatch):
+    old_raw = classifiers.RAW_DIR
+    classifiers.RAW_DIR = Path(tempfile.mkdtemp(prefix="classifiers-test4-")) / "raw"
+    try:
+        client = _auth_client(monkeypatch)
+        _login(client)
+        token = _csrf(client)
+        r = client.post(
+            "/classifiers/upload",
+            data={
+                "key": "ReferenceFormService",
+                "file": (io.BytesIO(b"garbage\x00"), "broken.csv"),
+                "csrf_token": token,
+            },
+            content_type="multipart/form-data",
+        )
+        assert r.status_code == 302
+        assert "error=" in r.headers["Location"]
+        path = classifiers.RAW_DIR / classifiers.MANIFEST["ReferenceFormService"]["raw"]
+        assert not path.is_file()
+    finally:
+        classifiers.RAW_DIR = old_raw
+        kmsz_rules.reset_cache()
+
+
+class _FakeResp:
+    def __init__(self, payload, content_type="application/json"):
+        self._payload = json.dumps(payload).encode("utf-8")
+        self.headers = {"Content-Type": content_type}
+
+    def read(self, limit=None):
+        return self._payload if limit is None else self._payload[:limit]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _page(header, rows, total):
+    return {"header": [{"value": h} for h in header], "body": rows, "total": total}
+
+
+def test_fetch_from_esni_happy_path(monkeypatch):
+    old_raw = classifiers.RAW_DIR
+    classifiers.RAW_DIR = Path(tempfile.mkdtemp(prefix="classifiers-fetch-")) / "raw"
+    try:
+        rows = [
+            {"elements": [{"value": "1", "order": 0}, {"value": "Один", "order": 1}]},
+            {"elements": [{"value": "2", "order": 0}, {"value": "Два", "order": 1}]},
+        ]
+        responses = iter(
+            [
+                _FakeResp(_page(["Code", "Name"], rows[:1], total=2)),
+                _FakeResp(_page(["Code", "Name"], rows[1:], total=2)),
+            ]
+        )
+        monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: next(responses))
+        result = classifiers.fetch_from_esni("ReferenceFormService")
+        assert result["changed"] is True and result["rows"] == 2
+        opts = classifiers.options("Решение_СведенияОНазначении_ФормаПредоставления")
+        assert [o["value"] for o in opts] == ["1", "2"]
+    finally:
+        classifiers.RAW_DIR = old_raw
+        kmsz_rules.reset_cache()
+
+
+def test_fetch_from_esni_rejects_non_json(monkeypatch):
+    resp = _FakeResp({}, content_type="text/html")
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: resp)
+    with pytest.raises(ValueError):
+        classifiers.fetch_from_esni("ReferenceFormService")
+
+
+def test_fetch_from_esni_rejects_oversized_page(monkeypatch):
+    monkeypatch.setattr(classifiers, "MAX_FETCH_PAGE_BYTES", 20)
+    payload = {"header": [{"value": "Code"}], "body": [], "total": 0}
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: _FakeResp(payload))
+    with pytest.raises(ValueError):
+        classifiers.fetch_from_esni("ReferenceFormService")
+
+
+def test_fetch_from_esni_rejects_bad_structure(monkeypatch):
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda req, timeout=None: _FakeResp({"header": "nope"})
+    )
+    with pytest.raises(ValueError):
+        classifiers.fetch_from_esni("ReferenceFormService")
+
+
+def test_global_save_journals_changes_with_user(monkeypatch):
+    client = _auth_client(monkeypatch)
+    _login(client)
+    token = _csrf(client)
+    r = client.post(
+        "/global", data={"csrf_token": token, "g__ПоставщикИнформации": "424242"}
+    )
+    assert r.status_code == 302
+    data = json.loads(webapp._global_store_path().read_text(encoding="utf-8"))
+    entries = data.get("journal") or []
+    assert entries
+    assert entries[-1]["user"] == "admin"
+    assert "ПоставщикИнформации" in entries[-1]["text"]
+    # без изменений запись в журнал не добавляется
+    before = len(entries)
+    r = client.post(
+        "/global", data={"csrf_token": token, "g__ПоставщикИнформации": "424242"}
+    )
+    assert r.status_code == 302
+    data2 = json.loads(webapp._global_store_path().read_text(encoding="utf-8"))
+    assert len(data2.get("journal") or []) == before
+
+
+def test_backup_names_unique_per_write(tmp_path):
+    p = tmp_path / "store.json"
+    for i in range(5):
+        storage.atomic_write_text(p, '{"v": %d}' % i)
+    backups = sorted((tmp_path / "backups").glob("store-*.json"))
+    assert len(backups) == 4  # первая запись файл создаёт, дальше — по копии на запись
+    assert len({b.name for b in backups}) == 4
+
+
+def test_parse_date_unrecognized_returns_empty():
+    assert ecp.parse_date("abc") == ""
+
+
+def test_hidden_globals_not_persisted(monkeypatch, tmp_path):
+    webapp.ECP_STORE = tmp_path / "ecp_store.json"
+    monkeypatch.setenv("EGISSO2ECP_GLOBAL_STORE", str(tmp_path / "global_store.json"))
+    rows = ecp.read_source_rows(te.SAMPLE.encode("utf-8"))
+    store = ecp.empty_store()
+    ecp.merge_job(store, "x.csv", rows)
+    rec = next(iter(store["groups"]["1"]["records"]))
+    rec["fields"]["ПоставщикИнформации"] = "local-supplier"
+    ecp.save_store(store, webapp.ECP_STORE)
+    with webapp.app.test_request_context():
+        webapp._save_global_store({"settings": {"ПоставщикИнформации": "global"}})
+        s2 = webapp._load_ecp_store()
+        webapp._save_ecp_store(s2)
+        raw = webapp.ECP_STORE.read_text(encoding="utf-8")
+        assert "_hidden_globals" not in raw
+        assert "local-supplier" in raw
+
+
+def test_logout_requires_csrf(monkeypatch):
+    client = _auth_client(monkeypatch)
+    _login(client)
+    r = client.post("/logout", data={})
+    assert r.status_code == 400
+    _logout(client)
+    assert client.get("/upload").status_code == 302
+
+
+def test_login_requires_csrf(monkeypatch):
+    client = _auth_client(monkeypatch)
+    # без GET /login в сессии нет токена — вход отклоняется
+    r = client.post("/login", data={"username": "admin", "password": "secret"})
+    assert r.status_code == 302 and "login" in r.headers["Location"]
+    assert client.get("/upload").status_code == 302
+    # с токеном — вход работает
+    _login(client)
+    assert client.get("/upload").status_code == 200

@@ -16,10 +16,10 @@
 {% set eq = '?embed=1' if embed else '' %}
 <div class="ecp-top docs-toolbar">
   <a class="button btn-small" href="{{ url_for('docs_index') }}{{ eq }}">← к списку документов</a>
-  <form class="inline-form docs-search-form" method="get" action="{{ url_for('docs_index') }}">
-    {% if embed %}<input type="hidden" name="embed" value="1">{% endif %}
-    <input type="text" name="q" placeholder="Поиск по документации">
+  <form class="inline-form docs-search-form js-doc-find" method="get" action="#">
+    <input type="text" name="q" id="doc-find-input" placeholder="Поиск в документе" autocomplete="off">
     <button type="submit" class="primary btn-small">Найти</button>
+    <span class="muted doc-find-status" id="doc-find-status" aria-live="polite"></span>
   </form>
 </div>
 
@@ -30,4 +30,78 @@
   </aside>
   <article class="doc-content">{{ html|safe }}</article>
 </div>
+<script>
+(function () {
+  var form = document.querySelector('.js-doc-find');
+  if (!form) return;
+  var input = form.querySelector('input[name="q"]');
+  var status = document.getElementById('doc-find-status');
+  var article = document.querySelector('.doc-content');
+  if (!input || !status || !article) return;
+  var matches = [];
+  var idx = -1;
+  var lastQ = '';
+  function collect(q) {
+    matches = [];
+    idx = -1;
+    var ql = q.toLowerCase();
+    var walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT, null);
+    var node;
+    while ((node = walker.nextNode())) {
+      var text = node.nodeValue || '';
+      if (!text) continue;
+      var lower = text.toLowerCase();
+      var pos = 0;
+      while (true) {
+        var at = lower.indexOf(ql, pos);
+        if (at < 0) break;
+        matches.push({ node: node, start: at, end: at + q.length });
+        pos = at + q.length;
+      }
+    }
+  }
+  function show() {
+    if (!matches.length) {
+      status.textContent = 'Не найдено';
+      return;
+    }
+    status.textContent = (idx + 1) + ' из ' + matches.length;
+    var m = matches[idx];
+    var range = document.createRange();
+    range.setStart(m.node, m.start);
+    range.setEnd(m.node, m.end);
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    var el = m.node.parentElement;
+    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  function findNext() {
+    var q = input.value.trim();
+    if (q.length < 2) {
+      status.textContent = 'Введите минимум 2 символа';
+      return;
+    }
+    if (q !== lastQ) {
+      lastQ = q;
+      collect(q);
+    }
+    if (!matches.length) {
+      show();
+      return;
+    }
+    idx = (idx + 1) % matches.length;
+    show();
+  }
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    findNext();
+  });
+  input.addEventListener('input', function () {
+    lastQ = '';
+    idx = -1;
+    status.textContent = '';
+  });
+})();
+</script>
 {% endblock %}

@@ -164,6 +164,7 @@ def test_docs_internal_links_keep_embed_and_toolbar():
     assert "/docs/arhivnye-naznacheniya?embed=1" in page
     # тулбар и кнопки истории в шторке
     assert "docs-toolbar" in page
+    assert "Поиск в документе" in page
     assert 'id="docs-back"' in client.get("/upload").get_data(as_text=True)
     # вне embed — обычные ссылки без embed
     page2 = client.get("/docs/istoricheskie-svedeniya").get_data(as_text=True)

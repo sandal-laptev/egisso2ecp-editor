@@ -1162,3 +1162,6 @@ body.embed-mode .export-backdrop { display: none !important; }
 :root[data-theme="dark"] .sidebar-logout-btn:hover { background: #243247; }
 .sidebar-collapsed .sidebar-user,
 .sidebar-collapsed .sidebar-logout-btn { justify-content: center; padding: 9px 0; }
+
+/* --- поиск внутри документа --- */
+.doc-find-status { font-size: 12px; white-space: nowrap; }

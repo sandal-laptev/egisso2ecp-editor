@@ -1,6 +1,35 @@
 egisso2ecp-editor
 Copyright 2026 МА МО Коломяги
 
+НАСТОЯЩИЙ ПРОДУКТ ВКЛЮЧАЕТ ССЫЛКИ НА ОФИЦИАЛЬНЫЕ МАТЕРИАЛЫ И/ИЛИ
+АДАПТИРОВАННЫЕ ВЫДЕРЖКИ ИЗ МЕТОДИЧЕСКИХ МАТЕРИАЛОВ, КЛАССИФИКАТОРОВ,
+ШАБЛОНОВ И ПРИМЕРОВ, ОПУБЛИКОВАННЫХ СОЦИАЛЬНЫМ ФОНДОМ РОССИИ (СФР)
+И ЕДИНОЙ СИСТЕМОЙ НОРМАТИВНО-СПРАВОЧНОЙ ИНФОРМАЦИИ (ЕСНСИ).
+
+Материалы используются в справочных целях и для обеспечения совместимости;
+права на них принадлежат их правообладателям. Проект не заявляет исключительных
+прав на эти материалы. Источники:
+
+- Официальный раздел ЕЦП на сайте СФР:
+  https://sfr.gov.ru/projects/edinaya_centralizovannaya_cifrovaya_platforma_v_socialnoj_sfere/
+- Методические рекомендации по работе в ЛК РСМСЗ (Met_rek_LK_RSMSZ.pdf)
+- Алгоритм формирования csv-файлов сведений о решениях
+  (Algoritmformirovaniyacsv-faylovsvedeniyoresheniyah1.pdf)
+- Методические рекомендации в части размещения сведений через СМЭВ
+  (Met_rek_RSMSZSMEV.pdf)
+- Методические рекомендации по формированию и ведению элементов КМСЗ
+  (Metodicheskie_rekomendatsii_KMSZ_11-2026.docx)
+- Классификатор мер социальной поддержки на 12.12.2026
+  (Klassifikatormersotsialnoypodderjkina12-12-2026.xlsx)
+- Руководство пользователя модуля «Реестр участников взаимодействия»
+  (ruv19.pdf)
+- Классификаторы ЕСНСИ (https://esnsi.gosuslugi.ru/classifiers), используемые
+  как справочные данные по умолчанию в classifiers/defaults/.
+
+Полный перечень источников и ссылки — в docs/ecp-sources.md.
+
+---
+
 This product includes references to and/or adapted excerpts from official
 methodological materials, classifiers, templates and examples published by
 the Social Fund of Russia (SFR) and the Unified System of Normative and

@@ -1691,19 +1691,6 @@ def _apply_repeats_partial(form, old_repeats: dict) -> dict:
     return out
 
 
-def _parse_repeats(form) -> dict[str, list[dict[str, str]]]:
-    raw = _parse_repeat_map(form)
-    out: dict[str, list[dict[str, str]]] = {}
-    for rg, by_idx in raw.items():
-        rows = []
-        for idx in sorted(by_idx):
-            row = _repeat_row_clean(by_idx[idx])
-            if row:
-                rows.append(row)
-        out[rg] = rows
-    return out
-
-
 @app.post("/record/<rid>")
 def ecp_record_save(rid: str):
     schema = ecp.load_schema()

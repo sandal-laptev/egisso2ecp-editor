@@ -537,7 +537,8 @@ def test_docs_drawer_and_embed():
     r = client.get("/docs/opeka?embed=1")
     assert r.status_code == 200
     html = r.data.decode("utf-8")
-    assert "href=\"/docs?embed=1\"" in html
+    assert 'data-src="/docs?embed=1"' in html
+    assert 'id="docs-home"' in html
 
 def test_formations_create_switch_delete():
     client = webapp.app.test_client()

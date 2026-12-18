@@ -606,13 +606,6 @@ body.embed-mode .app-main main { max-width: none; padding: 14px 16px 30px; }
   margin-top: 0;
   border-bottom: 1px solid var(--line);
 }
-.docs-index-toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  background: var(--bg);
-  padding: 6px 0 10px;
-}
 .docs-toolbar .docs-search-form {
   display: flex;
   align-items: center;

@@ -13,22 +13,8 @@
 {% block content %}
 {% set embed = request.args.get('embed') == '1' %}
 {% set eq = '?embed=1' if embed else '' %}
-<div class="docs-index-toolbar">
-<form class="form-card" method="get" action="{{ url_for('docs_index') }}">
-  {% if embed %}<input type="hidden" name="embed" value="1">{% endif %}
-  <label class="file-field">
-    <span>Поиск по документации</span>
-    <input type="text" name="q" value="{{ query }}" placeholder="Например: ПризнакИсторическихДанных, ОКТМО, форматно-логический контроль">
-  </label>
-  <div class="actions">
-    <button type="submit" class="primary">Найти</button>
-    {% if query %}<a href="{{ url_for('docs_index') }}{{ eq }}">Сбросить</a>{% endif %}
-  </div>
-</form>
-</div>
-
 {% if query %}
-<p class="lead">Найдено: {{ results|length }}</p>
+<p class="lead">Найдено: {{ results|length }} · <a href="{{ url_for('docs_index') }}{{ eq }}">← ко всем документам</a></p>
 {% if results %}
 <ul class="docs-results">
   {% for r in results %}

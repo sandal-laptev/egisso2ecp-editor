@@ -65,6 +65,21 @@
         <span class="nav-label">Классификаторы</span>
       </a>
     </nav>
+    {% if current_user %}
+    <div class="sidebar-footer">
+      <div class="sidebar-user" title="Роль: {{ current_role_label }}">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span>
+        <span class="nav-label"><strong>{{ current_user }}</strong><small>{{ current_role_label }}</small></span>
+      </div>
+      <form method="post" action="{{ url_for('logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="sidebar-logout-btn" title="Выйти">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/><path d="M21 3v18"/></svg></span>
+          <span class="nav-label">Выйти</span>
+        </button>
+      </form>
+    </div>
+    {% endif %}
   </aside>
   <div class="app-main">
     <main class="{% block main_class %}{% endblock %}">

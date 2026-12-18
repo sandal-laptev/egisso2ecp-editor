@@ -655,11 +655,15 @@ def _inject_formations():
         reg = _load_registry()
         cur = _current_formation(reg)
         store = ecp.load_store(_store_path_for(cur.get("id", "default")))
+        role = session.get("role") or ""
+        role_labels = {"admin": "администратор", "editor": "редактор", "viewer": "просмотр"}
         return {
             "formations": _active_items(reg),
             "current_formation": cur,
             "export_journal": _export_journal(store),
             "csrf_token": _csrf_token(),
+            "current_user": _current_user(),
+            "current_role_label": role_labels.get(role, role),
         }
     except Exception:  # noqa: BLE001
         return {
@@ -667,6 +671,8 @@ def _inject_formations():
             "current_formation": {},
             "export_journal": [],
             "csrf_token": "",
+            "current_user": "",
+            "current_role_label": "",
         }
 
 

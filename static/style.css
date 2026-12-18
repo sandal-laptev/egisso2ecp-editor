@@ -1105,3 +1105,35 @@ body.embed-mode .export-backdrop { display: none !important; }
 .login-form input { width: 100%; box-sizing: border-box; }
 .login-form button { width: 100%; margin-top: 4px; }
 .login-card .alert { margin: 0 0 14px; }
+
+/* --- пользователь и выход в сайдбаре --- */
+.sidebar-footer {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sidebar-user,
+.sidebar-logout-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.sidebar-logout-btn { cursor: pointer; font-weight: 500; }
+.sidebar-user .nav-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sidebar-user small { color: var(--muted); font-size: 11px; font-weight: 400; }
+.sidebar-logout-btn:hover { background: #f5f7fa; border-color: var(--line); }
+:root[data-theme="dark"] .sidebar-logout-btn:hover { background: #243247; }
+.sidebar-collapsed .sidebar-user,
+.sidebar-collapsed .sidebar-logout-btn { justify-content: center; padding: 9px 0; }

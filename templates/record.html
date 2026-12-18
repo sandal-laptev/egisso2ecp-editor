@@ -66,9 +66,17 @@
 </button>
 <div class="history-backdrop" id="history-backdrop"></div>
 <aside class="history-drawer" id="history-drawer" aria-hidden="true">
-  <div class="history-drawer-head">
-    <strong>История изменений</strong>
-    <button type="button" class="docs-drawer-close" id="history-drawer-close" aria-label="Закрыть" title="Закрыть">✕</button>
+  <div class="history-drawer-head docs-drawer-head">
+    <div class="docs-drawer-nav">
+      <strong>История изменений</strong>
+    </div>
+    <div class="docs-drawer-tools">
+      <form class="docs-drawer-search" id="history-drawer-search">
+        <input type="text" id="history-drawer-q" placeholder="Поиск" autocomplete="off">
+        <button type="submit" class="primary btn-small">Найти</button>
+      </form>
+      <button type="button" class="docs-drawer-close" id="history-drawer-close" aria-label="Закрыть" title="Закрыть">✕</button>
+    </div>
   </div>
   <div class="history-drawer-body">
     {% if snapshots %}
@@ -400,8 +408,37 @@ document.querySelectorAll(".err-jump").forEach(function (link) {
   var tab = document.getElementById("history-drawer-tab");
   var close = document.getElementById("history-drawer-close");
   var backdrop = document.getElementById("history-backdrop");
+  var histQ = document.getElementById("history-drawer-q");
+  var histSearch = document.getElementById("history-drawer-search");
   if (!drawer || !tab) return;
+  function applyHistoryFilter() {
+    var q = (histQ && histQ.value ? histQ.value : "").trim().toLowerCase();
+    var body = drawer.querySelector(".history-drawer-body");
+    var items = drawer.querySelectorAll(".history-list > li");
+    var shown = 0;
+    items.forEach(function (li) {
+      var ok = !q || (li.textContent || "").toLowerCase().indexOf(q) >= 0;
+      li.style.display = ok ? "" : "none";
+      if (ok) shown++;
+    });
+    var old = document.getElementById("history-no-match");
+    if (old) old.remove();
+    if (q && body && items.length && shown === 0) {
+      var p = document.createElement("p");
+      p.id = "history-no-match";
+      p.className = "muted";
+      p.textContent = "Ничего не найдено";
+      body.appendChild(p);
+    }
+  }
+  if (histQ) histQ.addEventListener("input", applyHistoryFilter);
+  if (histSearch) histSearch.addEventListener("submit", function (e) {
+    e.preventDefault();
+    applyHistoryFilter();
+  });
   function openDrawer() {
+    if (histQ) histQ.value = "";
+    applyHistoryFilter();
     drawer.classList.add("open");
     backdrop.classList.add("open");
     drawer.setAttribute("aria-hidden", "false");

@@ -564,7 +564,8 @@ main.wide { max-width: 1500px; }
 }
 .docs-drawer-close { width: 30px; height: 30px; padding: 0; font-size: 15px; }
 .docs-drawer-head { gap: 10px; flex-wrap: nowrap; }
-.docs-drawer-nav { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.docs-drawer-nav { display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
+.docs-drawer-nav strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .docs-drawer-tools { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
 .docs-drawer-search { display: flex; align-items: center; gap: 6px; flex: 1 1 220px; max-width: 360px; min-width: 0; margin: 0; }
 .docs-drawer-search input[type="text"] { flex: 1 1 160px; min-width: 0; padding: 7px 10px; font-size: 13px; }

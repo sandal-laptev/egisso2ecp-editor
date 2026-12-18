@@ -275,8 +275,16 @@
 <div class="export-backdrop" id="export-backdrop"></div>
 <aside class="export-drawer" id="export-drawer" aria-hidden="true">
   <div class="docs-drawer-head">
-    <strong id="export-drawer-title">Журнал формирования «{{ current_formation.title }}»</strong>
-    <button type="button" class="docs-drawer-close" id="export-drawer-close" aria-label="Закрыть" title="Закрыть">✕</button>
+    <div class="docs-drawer-nav">
+      <strong id="export-drawer-title">Журнал формирования «{{ current_formation.title }}»</strong>
+    </div>
+    <div class="docs-drawer-tools">
+      <form class="docs-drawer-search" id="export-drawer-search">
+        <input type="text" id="export-drawer-q" placeholder="Поиск" autocomplete="off">
+        <button type="submit" class="primary btn-small">Найти</button>
+      </form>
+      <button type="button" class="docs-drawer-close" id="export-drawer-close" aria-label="Закрыть" title="Закрыть">✕</button>
+    </div>
   </div>
   <div class="export-drawer-body" id="export-drawer-body">
     {% if export_journal %}
@@ -305,7 +313,37 @@
   var close = document.getElementById("export-drawer-close");
   var backdrop = document.getElementById("export-backdrop");
   if (!drawer || !tab) return;
+  var journalQ = document.getElementById("export-drawer-q");
+  var journalSearch = document.getElementById("export-drawer-search");
+  function applyJournalFilter() {
+    var q = (journalQ && journalQ.value ? journalQ.value : "").trim().toLowerCase();
+    var body = document.getElementById("export-drawer-body");
+    var items = drawer.querySelectorAll(".export-journal-list > li");
+    var shown = 0;
+    items.forEach(function (li) {
+      var ok = !q || (li.textContent || "").toLowerCase().indexOf(q) >= 0;
+      li.style.display = ok ? "" : "none";
+      if (ok) shown++;
+    });
+    var old = document.getElementById("journal-no-match");
+    if (old) old.remove();
+    if (q && body && items.length && shown === 0) {
+      var p = document.createElement("p");
+      p.id = "journal-no-match";
+      p.className = "muted";
+      p.textContent = "Ничего не найдено";
+      body.appendChild(p);
+    }
+  }
+  window.applyExportDrawerSearch = applyJournalFilter;
+  if (journalQ) journalQ.addEventListener("input", applyJournalFilter);
+  if (journalSearch) journalSearch.addEventListener("submit", function (e) {
+    e.preventDefault();
+    applyJournalFilter();
+  });
   window.openJournalDrawer = function () {
+    if (journalQ) journalQ.value = "";
+    applyJournalFilter();
     drawer.classList.add("open");
     backdrop.classList.add("open");
     drawer.setAttribute("aria-hidden", "false");

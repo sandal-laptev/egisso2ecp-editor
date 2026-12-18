@@ -147,6 +147,7 @@ document.addEventListener("DOMContentLoaded", function () {
     btn.addEventListener("click", function () {
       title.textContent = "Журнал формирования «" + (btn.dataset.title || "") + "»";
       render(journals[btn.dataset.fid] || []);
+      if (window.applyExportDrawerSearch) window.applyExportDrawerSearch();
       if (window.openJournalDrawer) window.openJournalDrawer();
     });
   });

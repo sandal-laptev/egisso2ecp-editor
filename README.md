@@ -186,6 +186,13 @@ docker run --rm egisso2ecp-editor:local python -m pytest -q
 - Перед очисткой формирования и при `/reset` создаются резервные копии в
   `data/backups/` (или `data/formations/backups/`).
 
+## Лицензия
+
+Проект распространяется по лицензии **Apache License 2.0** — см. `LICENSE`.
+Официальные методические материалы, справочники и примеры СФР/ЕСНСИ используются
+как справочные источники и не перелицензируются; перечень источников и ссылок —
+в `NOTICE` и `docs/ecp-sources.md`.
+
 ## Репозиторий
 
 https://github.com/sandal-laptev/egisso2ecp-editor

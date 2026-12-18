@@ -1,0 +1,29 @@
+egisso2ecp-editor
+Copyright 2026 МА МО Коломяги
+
+This product includes references to and/or adapted excerpts from official
+methodological materials, classifiers, templates and examples published by
+the Social Fund of Russia (SFR) and the Unified System of Normative and
+Reference Information (ESNI / ЕСНСИ).
+
+The materials are used for reference and interoperability purposes and remain
+the property of their respective rightsholders. This project does not claim
+exclusive rights to them. Sources:
+
+- Official ECP section on the SFR website:
+  https://sfr.gov.ru/projects/edinaya_centralizovannaya_cifrovaya_platforma_v_socialnoj_sfere/
+- Metodicheskie rekomendatsii po rabote v LK RSMSZ (Met_rek_LK_RSMSZ.pdf)
+- Algoritm formirovaniya csv-faylov svedeniy o resheniyakh
+  (Algoritmformirovaniyacsv-faylovsvedeniyoresheniyah1.pdf)
+- Metodicheskie rekomendatsii v chasti razmeshcheniya svedeniy cherez SMEV
+  (Met_rek_RSMSZSMEV.pdf)
+- Metodicheskie rekomendatsii po formirovaniyu i vedeniyu elementov KMSZ
+  (Metodicheskie_rekomendatsii_KMSZ_11-2026.docx)
+- Klassifikator mer sotsialnoy podderzhki na 12.12.2026
+  (Klassifikatormersotsialnoypodderjkina12-12-2026.xlsx)
+- Rukovodstvo polzovatelya modulya "Reestr uchastnikov vzaimodeystviya"
+  (ruv19.pdf)
+- Classifiers from ESNI (https://esnsi.gosuslugi.ru/classifiers) used as
+  default reference data in classifiers/defaults/.
+
+See docs/ecp-sources.md for the complete list of source documents and links.

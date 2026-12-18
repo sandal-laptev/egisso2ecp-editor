@@ -133,7 +133,12 @@
 
 ## Запуск
 
+Приложение требует секрет сессии и учётные записи (кроме явного dev-режима):
+
 ```bash
+export EGISSO2ECP_SECRET="$(openssl rand -hex 32)"
+export EGISSO2ECP_USER=editor
+export EGISSO2ECP_PASSWORD='сильный пароль'
 python3 -m venv venv && . venv/bin/activate
 pip install -r requirements.txt
 PORT=8088 python3 app.py
@@ -141,7 +146,33 @@ PORT=8088 python3 app.py
 
 systemd: `systemctl status egisso2ecp-editor` (порт 8088).
 
+## Аутентификация и роли
+
+Доступ к приложению — только по логину и паролю. Учётные записи задаются
+переменными окружения (роль — первое совпадение в порядке: admin → editor → viewer):
+
+| Переменная | Роль |
+|---|---|
+| `EGISSO2ECP_ADMIN_USER` / `EGISSO2ECP_ADMIN_PASSWORD` | администрирование (классификаторы, формирования, всё остальное) |
+| `EGISSO2ECP_USER` / `EGISSO2ECP_PASSWORD` | редактирование данных |
+| `EGISSO2ECP_VIEWER_USER` / `EGISSO2ECP_VIEWER_PASSWORD` | только просмотр |
+
+Без пользователей приложение не стартует. При запуске без
+`EGISSO2ECP_SECRET` (или со значением по умолчанию) — тоже отказ.
+Для локальной разработки: `EGISSO2ECP_DEV=1` разрешает секрет по умолчанию,
+`EGISSO2ECP_AUTH=off` отключает проверку входа.
+
 ## Запуск в Docker
+
+Создайте `.env` рядом с `docker-compose.yml`:
+
+```dotenv
+EGISSO2ECP_SECRET=<длинный случайный секрет>
+EGISSO2ECP_USER=editor
+EGISSO2ECP_PASSWORD=<пароль редактора>
+EGISSO2ECP_ADMIN_USER=admin
+EGISSO2ECP_ADMIN_PASSWORD=<пароль администратора>
+```
 
 ```bash
 docker compose build
@@ -152,6 +183,10 @@ docker compose up -d
 (смонтирован в `/app/data`). Порт на хосте переопределяется:
 `EGISSO2ECP_HOST_PORT=18088 docker compose up -d`.
 Если системный сервис уже занимает 8088, задайте другой порт или остановите сервис.
+
+По умолчанию порт публикуется только на `127.0.0.1` — приложение недоступно из
+сети. Для доступа по LAN/интернету настройте reverse-proxy с TLS и ограничением
+доступа или явно задайте адрес публикации.
 
 По умолчанию контейнер сам генерирует самоподписанный TLS-сертификат при первом
 старте (в `data/certs/`, ключ и сертификат уникальны для развёртывания) и
@@ -167,9 +202,6 @@ docker compose up -d
 Изменился IP/домен или сертификат — удалите `data/certs/` и перезапустите контейнер,
 чтобы сертификат перегенерировался с новым SAN.
 Отключить TLS (обычный HTTP): `EGISSO2ECP_TLS=off docker compose up -d`.
-
-Порт публикуется на хосте (`0.0.0.0`); для доступа из интернета нужен проброс
-порта на роутере/файрволе на этот хост. Доступ по IP из LAN работает без него.
 
 ## Тесты
 

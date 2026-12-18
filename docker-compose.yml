@@ -4,9 +4,19 @@ services:
     image: egisso2ecp-editor:local
     container_name: egisso2ecp-editor
     ports:
-      - "${EGISSO2ECP_HOST_PORT:-8088}:8088"
+      # по умолчанию — только localhost; для доступа из сети настройте
+      # reverse-proxy с TLS и ограничением доступа
+      - "127.0.0.1:${EGISSO2ECP_HOST_PORT:-8088}:8088"
     environment:
-      EGISSO2ECP_SECRET: "${EGISSO2ECP_SECRET:-egisso2ecp-local-secret}"
+      # обязательные параметры — задайте в .env
+      EGISSO2ECP_SECRET: "${EGISSO2ECP_SECRET:?задайте EGISSO2ECP_SECRET в .env}"
+      EGISSO2ECP_USER: "${EGISSO2ECP_USER:-}"
+      EGISSO2ECP_PASSWORD: "${EGISSO2ECP_PASSWORD:-}"
+      # роли: admin — классификаторы и формирования, viewer — только чтение
+      EGISSO2ECP_ADMIN_USER: "${EGISSO2ECP_ADMIN_USER:-}"
+      EGISSO2ECP_ADMIN_PASSWORD: "${EGISSO2ECP_ADMIN_PASSWORD:-}"
+      EGISSO2ECP_VIEWER_USER: "${EGISSO2ECP_VIEWER_USER:-}"
+      EGISSO2ECP_VIEWER_PASSWORD: "${EGISSO2ECP_VIEWER_PASSWORD:-}"
       WEBFIOSPLIT_ECP_STORE: /app/data/ecp_store.json
       # auto — сгенерировать самоподписанный сертификат при первом старте; off — обычный HTTP
       EGISSO2ECP_TLS: "${EGISSO2ECP_TLS:-auto}"

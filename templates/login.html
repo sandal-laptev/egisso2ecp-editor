@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Вход — egisso2ecp-editor</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='icons/icon-192.png') }}">
+</head>
+<body class="login-body">
+  <main class="login-card">
+    <h1>egisso2ecp-editor</h1>
+    <p class="muted">Вход в редактор решений МСЗ(П)</p>
+    {% if error %}<div class="alert err compact">{{ error }}</div>{% endif %}
+    <form class="form-block" method="post" action="{{ url_for('login_do') }}">
+      <label>
+        <span>Пользователь</span>
+        <input type="text" name="username" autocomplete="username" required autofocus>
+      </label>
+      <label>
+        <span>Пароль</span>
+        <input type="password" name="password" autocomplete="current-password" required>
+      </label>
+      {% if next_url %}
+      <input type="hidden" name="next" value="{{ next_url }}">
+      {% endif %}
+      <button type="submit" class="primary">Войти</button>
+    </form>
+  </main>
+</body>
+</html>

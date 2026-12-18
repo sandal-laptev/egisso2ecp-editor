@@ -18,6 +18,7 @@ from pathlib import Path
 
 import classifiers
 import kmsz_rules
+import storage
 
 BASE_DIR = Path(__file__).resolve().parent
 SCHEMA_PATH = BASE_DIR / "ecp_schema.json"
@@ -71,12 +72,10 @@ TYPE_REQUIRED = {
     "5": [
         "Решение_СведенияОПриостПрекращ_ИДМеры",
         "Решение_СведенияОПриостПрекращ_ДатаПриостПрекращ",
-        "Решение_СведенияОПриостПрекращ_ПричинаПрекращПриост",
     ],
     "6": [
         "Решение_СведенияОПриостПрекращ_ИДМеры",
         "Решение_СведенияОПриостПрекращ_ДатаПриостПрекращ",
-        "Решение_СведенияОПриостПрекращ_ПричинаПрекращПриост",
     ],
     "7": [
         "Решение_СведенияОбАннулировании_ИДМеры",
@@ -96,6 +95,24 @@ TYPE_REQUIRED = {
     "11": ["Решение_СведенияОбИзменении_ИДМеры"],
     "12": ["Решение_СведенияОПродлении_ИДМеры"],
     "1": ["Решение_СведенияОбОтсутствииРешения_БезРешения"],
+}
+
+# Обязательные поля внутри повторяющихся групп (проверяются по вхождениям повтора,
+# а не по верхнему уровню).
+REPEAT_REQUIRED = {
+    "5": {"3.11.3.3": ["Решение_СведенияОПриостПрекращ_ПричинаПрекращПриост"]},
+    "6": {"3.11.3.3": ["Решение_СведенияОПриостПрекращ_ПричинаПрекращПриост"]},
+}
+
+REPEAT_TITLES = {
+    "3.11.1.6": "Периоды назначения",
+    "3.11.1.7": "Связанные лица",
+    "3.11.3.3": "Причины приостановки/прекращения",
+    "3.11.5.4": "Периоды возобновления/восстановления",
+    "3.11.6.2": "Периоды индексации",
+    "3.11.7.2": "Периоды изменения",
+    "3.11.7.3": "Ошибочные периоды при изменении",
+    "3.13.10": "Перечень ТРУ",
 }
 
 BASE_REQUIRED = [
@@ -318,44 +335,72 @@ def fix_snils_in_store(store: dict) -> bool:
 
 
 def parse_date(value) -> str:
+    """Приводит дату из выгрузки к ГГГГ-ММ-ДД; несуществующие даты → пусто."""
     text = clean_cell(value)
     if not text:
         return ""
     m = re.match(r"^(\d{4})-(\d{2})-(\d{2})(?:[ T].*)?$", text)
     if m:
-        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        try:
+            date(y, mo, d)
+        except ValueError:
+            return ""
+        return f"{y:04d}-{mo:02d}-{d:02d}"
     m = re.match(r"^(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{4})(?:[ T].*)?$", text)
     if m:
-        return f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}"
+        dd, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        try:
+            date(y, mo, dd)
+        except ValueError:
+            return ""
+        return f"{y:04d}-{mo:02d}-{dd:02d}"
     m = re.match(r"^(\d{4})(\d{2})(\d{2})$", text)
     if m:
-        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        try:
+            date(y, mo, d)
+        except ValueError:
+            return ""
+        return f"{y:04d}-{mo:02d}-{d:02d}"
     return text
 
 
 def parse_datetime(value) -> str:
-    """Приводит дату/дату-время из выгрузки к формату ГГГГ-ММ-ДДTЧЧ:ММ:СС."""
+    """Приводит дату/дату-время из выгрузки к формату ГГГГ-ММ-ДДTЧЧ:ММ:СС.
+
+    Несуществующие даты и недопустимое время → пусто.
+    """
     text = clean_cell(value)
     if not text:
         return ""
     # уже ISO: 2025-08-18T19:16:54 / 2025-08-18 19:16 / 2025-08-18
     m = re.match(r"^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$", text)
     if m:
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
         hh = int(m.group(4) or 0)
         mm = int(m.group(5) or 0)
         ss = int(m.group(6) or 0)
-        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}T{hh:02d}:{mm:02d}:{ss:02d}"
+        try:
+            datetime(y, mo, d, hh, mm, ss)
+        except ValueError:
+            return ""
+        return f"{y:04d}-{mo:02d}-{d:02d}T{hh:02d}:{mm:02d}:{ss:02d}"
     # 18.08.2025 19:16:54 / 18-08-2025 19:16 / 18/08/2025 19:16
     m = re.match(
         r"^(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$",
         text,
     )
     if m:
-        dd, mo, yyyy = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        dd, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
         hh = int(m.group(4) or 0)
         mm = int(m.group(5) or 0)
         ss = int(m.group(6) or 0)
-        return f"{yyyy:04d}-{mo:02d}-{dd:02d}T{hh:02d}:{mm:02d}:{ss:02d}"
+        try:
+            datetime(y, mo, dd, hh, mm, ss)
+        except ValueError:
+            return ""
+        return f"{y:04d}-{mo:02d}-{dd:02d}T{hh:02d}:{mm:02d}:{ss:02d}"
     return ""
 
 
@@ -579,6 +624,71 @@ def valid_snils(value: str) -> bool:
     return check == int(v[9:])
 
 
+def _is_real_date(s: str) -> bool:
+    try:
+        date.fromisoformat(s)
+        return True
+    except ValueError:
+        return False
+
+
+def _value_errors(col: str, value, meta: dict, prefix: str = "") -> list[str]:
+    """Проверка типа/формата/календарной корректности одного значения колонки."""
+    value = str(value)
+    typ = (meta.get("type") or "").lower()
+    desc = meta.get("desc") or col
+    errs: list[str] = []
+
+    def add(msg: str) -> None:
+        errs.append(f"{prefix}{msg}")
+
+    if typ.startswith("string (guid)") or col in ("Решение_ИДЗаписи", "ИДПакета"):
+        if not GUID_RE.match(value):
+            add(f"{desc}: ожидается GUID")
+    elif typ.startswith("date") and not typ.startswith("datetime"):
+        if not DATE_RE.match(value):
+            add(f"{desc}: ожидается дата ГГГГ-ММ-ДД")
+        elif not _is_real_date(value):
+            add(f"{desc}: несуществующая дата «{value}»")
+    elif typ.startswith("datetime"):
+        if not (DATETIME_RE.match(value) or DATE_RE.match(value)):
+            add(
+                f"{desc}: ожидается дата-время в формате ГГГГ-ММ-ДДTЧЧ:ММ:СС ({col})"
+            )
+        else:
+            try:
+                datetime.fromisoformat(value)
+            except ValueError:
+                add(f"{desc}: несуществующая дата-время «{value}»")
+    elif typ.startswith("integer") or typ.startswith("long"):
+        if not INT_RE.match(value):
+            add(f"{desc}: ожидается целое число")
+        elif int(value) < 0:
+            add(f"{desc}: значение не может быть отрицательным")
+    elif typ.startswith("decimal"):
+        if not DEC_RE.match(value):
+            add(f"{desc}: ожидается число")
+        elif float(value) < 0:
+            add(f"{desc}: значение не может быть отрицательным")
+    elif typ.startswith("boolean"):
+        if value not in ("true", "false"):
+            add(f"{desc}: ожидается true/false")
+    return errs
+
+
+def _classifier_errors(col: str, value, schema: dict, prefix: str = "") -> list[str]:
+    value = str(value)
+    ok, title = classifiers.validate_value(col, value)
+    if ok:
+        return []
+    label = schema["by_csv"].get(col, {}).get("desc", col)
+    if col == "Решение_КодМСЗ":
+        return [
+            f"{prefix}Код типовой МСЗ: значение {value!r} не найдено в классификаторе КМСЗ ЕЦП — выберите код из списка"
+        ]
+    return [f"{prefix}{label}: значение {value!r} отсутствует в справочнике «{title}»"]
+
+
 def validate_record(record: dict, group: dict, schema: dict, today: date | None = None) -> list[str]:
     errors: list[str] = []
     eff = effective_fields(record, group)
@@ -614,8 +724,28 @@ def validate_record(record: dict, group: dict, schema: dict, today: date | None 
             label = schema["by_csv"].get(col, {}).get("desc", col)
             errors.append(f"Для типа {doc_type} не заполнено: {label} ({col})")
 
+    # обязательные поля повторов типов 5/6 (в контексте вхождений повтора)
+    for rg, cols in (REPEAT_REQUIRED.get(doc_type) or {}).items():
+        title = REPEAT_TITLES.get(rg, rg)
+        occs = (record.get("repeats") or {}).get(rg) or []
+        if not occs:
+            for col in cols:
+                label = schema["by_csv"].get(col, {}).get("desc", col)
+                errors.append(f"Для типа {doc_type} не заполнено: {label} ({col})")
+            continue
+        for i, occ in enumerate(occs, 1):
+            for col in cols:
+                if not occ.get(col):
+                    label = schema["by_csv"].get(col, {}).get("desc", col)
+                    errors.append(f"{title}, строка {i}: не заполнено {label} ({col})")
+
     # требования, зависящие от вида МСЗ(П)
     kind = (group.get("kind") or "").strip()
+    if kind and doc_type not in allowed_doc_types(kind):
+        errors.append(
+            f"Тип документа {doc_type} не предусмотрен для вида МСЗ(П) «{dict(MEASURE_KINDS).get(kind, kind)}»"
+            f" (допустимые: {', '.join(allowed_doc_types(kind))})"
+        )
     if kind == "certificate" and doc_type == "3":
         for col in CERT_REQUIRED:
             if not eff.get(col):
@@ -687,39 +817,28 @@ def validate_record(record: dict, group: dict, schema: dict, today: date | None 
                 f"Связанное лицо {i}: не заполнена дата рождения (Решение_СведенияОНазначении_СвязанноеЛицо_ДатаРождения)"
             )
 
-    # форматы и допустимые значения по типам столбцов
+    # форматы и допустимые значения по типам столбцов — верхний уровень
     for col, value in eff.items():
         if value in (None, ""):
             continue
         meta = schema["by_csv"].get(col)
         if not meta:
             continue
-        value = str(value)
-        typ = (meta.get("type") or "").lower()
-        if typ.startswith("string (guid)") or col in ("Решение_ИДЗаписи", "ИДПакета"):
-            if not GUID_RE.match(value):
-                errors.append(f"{meta['desc']}: ожидается GUID")
-        elif typ.startswith("date") and not typ.startswith("datetime"):
-            if not DATE_RE.match(value):
-                errors.append(f"{meta['desc']}: ожидается дата ГГГГ-ММ-ДД")
-        elif typ.startswith("datetime"):
-            if not (DATETIME_RE.match(value) or DATE_RE.match(value)):
-                errors.append(
-                    f"{meta['desc']}: ожидается дата-время в формате ГГГГ-ММ-ДДTЧЧ:ММ:СС ({col})"
+        errors.extend(_value_errors(col, value, meta))
+
+    # форматы и допустимые значения по типам столбцов — повторяющиеся группы
+    for rg, occs in (record.get("repeats") or {}).items():
+        title = REPEAT_TITLES.get(rg, rg)
+        for i, occ in enumerate(occs or [], 1):
+            for col, value in occ.items():
+                if value in (None, ""):
+                    continue
+                meta = schema["by_csv"].get(col)
+                if not meta:
+                    continue
+                errors.extend(
+                    _value_errors(col, value, meta, prefix=f"{title}, строка {i}: ")
                 )
-        elif typ.startswith("integer") or typ.startswith("long"):
-            if not INT_RE.match(value):
-                errors.append(f"{meta['desc']}: ожидается целое число")
-            elif int(value) < 0:
-                errors.append(f"{meta['desc']}: значение не может быть отрицательным")
-        elif typ.startswith("decimal"):
-            if not DEC_RE.match(value):
-                errors.append(f"{meta['desc']}: ожидается число")
-            elif float(value) < 0:
-                errors.append(f"{meta['desc']}: значение не может быть отрицательным")
-        elif typ.startswith("boolean"):
-            if value not in ("true", "false"):
-                errors.append(f"{meta['desc']}: ожидается true/false")
 
     # порядок дат в повторяющихся блоках
     for rg, occs in (record.get("repeats") or {}).items():
@@ -730,26 +849,33 @@ def validate_record(record: dict, group: dict, schema: dict, today: date | None 
                 continue
             start = str(occ.get(start_col) or "").strip()
             end = str(occ.get(end_col) or "").strip()
-            if DATE_RE.match(start) and DATE_RE.match(end) and start > end:
+            if (
+                DATE_RE.match(start)
+                and DATE_RE.match(end)
+                and _is_real_date(start)
+                and _is_real_date(end)
+                and start > end
+            ):
                 errors.append(
                     f"Период {i}: дата начала {start} больше даты окончания {end} ({start_col})"
                 )
 
-    # проверка кодов по хранилищу классификаторов
+    # проверка кодов по хранилищу классификаторов — верхний уровень
     for col in classifiers.FIELD_MAP:
         value = eff.get(col)
         if not value:
             continue
-        ok, title = classifiers.validate_value(col, str(value))
-        if not ok:
-            label = schema["by_csv"].get(col, {}).get("desc", col)
-            if col == "Решение_КодМСЗ":
-                errors.append(
-                    f"Код типовой МСЗ: значение {value!r} не найдено в классификаторе КМСЗ ЕЦП — выберите код из списка"
-                )
-            else:
-                errors.append(
-                    f"{label}: значение {value!r} отсутствует в справочнике «{title}»"
+        errors.extend(_classifier_errors(col, value, schema))
+
+    # проверка кодов по хранилищу классификаторов — повторяющиеся группы
+    for rg, occs in (record.get("repeats") or {}).items():
+        title = REPEAT_TITLES.get(rg, rg)
+        for i, occ in enumerate(occs or [], 1):
+            for col, value in occ.items():
+                if not value or col not in classifiers.FIELD_MAP:
+                    continue
+                errors.extend(
+                    _classifier_errors(col, value, schema, prefix=f"{title}, строка {i}: ")
                 )
 
     # локальные коды ЕЦП (задаются в общих данных, из ЕГИССО не берутся)
@@ -901,8 +1027,10 @@ def load_store(path: Path | None = None) -> dict:
         return empty_store()
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return empty_store()
+    except (OSError, ValueError) as exc:
+        raise storage.StoreCorruptedError(
+            f"файл хранилища {p} повреждён или не читается: {exc}"
+        ) from exc
     data.setdefault("version", 1)
     data.setdefault("groups", {})
     data.setdefault("imports", [])
@@ -911,16 +1039,20 @@ def load_store(path: Path | None = None) -> dict:
 
 def save_store(store: dict, path: Path | None = None) -> None:
     p = Path(path or STORE_PATH)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(store, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(p)
+    storage.atomic_write_text(
+        p, json.dumps(store, ensure_ascii=False, indent=1)
+    )
 
 
 def merge_job(store: dict, source_name: str, rows: list[dict[str, str]], now: datetime | None = None) -> dict:
-    """Добавляет строки из очередной выгрузки ЕГИССО, не затирая введённые данные."""
+    """Добавляет строки из очередной выгрузки ЕГИССО, не затирая введённые данные.
+
+    Дубли ключей внутри одного файла объединяются. Счётчики: `added` — новая
+    запись, `matched` — ключ найден и данные не изменились, `updated` — ключ
+    найден и данные изменились.
+    """
     job = make_job(source_name, rows)
-    added = updated = 0
+    added = matched = updated = 0
     updated_ids: list[str] = []
     for code, new_group in job["groups"].items():
         group = store["groups"].setdefault(
@@ -942,8 +1074,10 @@ def merge_job(store: dict, source_name: str, rows: list[dict[str, str]], now: da
             cur = existing.get(rec.get("key"))
             if cur is None:
                 group["records"].append(rec)
+                existing[rec.get("key")] = rec
                 added += 1
                 continue
+            before = json.dumps(cur, ensure_ascii=False, sort_keys=True)
             cur["source"] = rec.get("source") or cur.get("source") or {}
             fields = cur.setdefault("fields", {})
             for col, value in (rec.get("fields") or {}).items():
@@ -953,14 +1087,19 @@ def merge_job(store: dict, source_name: str, rows: list[dict[str, str]], now: da
             for rg, occs in (rec.get("repeats") or {}).items():
                 if occs and not repeats.get(rg):
                     repeats[rg] = occs
-            updated += 1
-            if cur.get("id"):
-                updated_ids.append(cur["id"])
+            after = json.dumps(cur, ensure_ascii=False, sort_keys=True)
+            if before != after:
+                updated += 1
+                if cur.get("id"):
+                    updated_ids.append(cur["id"])
+            else:
+                matched += 1
     summary = {
         "name": source_name,
         "at": (now or datetime.now()).isoformat(timespec="seconds"),
         "rows": len(rows),
         "added": added,
+        "matched": matched,
         "updated": updated,
         "updated_ids": updated_ids,
     }
@@ -1093,6 +1232,52 @@ def _prepared_eff(rec: dict, group: dict, stamp: str) -> dict[str, str]:
     return eff
 
 
+def _fmt_export_date(value: str) -> str:
+    """ГГГГ-ММ-ДД → ДД.ММ.ГГГГ 0:00 (формат официального примера)."""
+    s = str(value).strip()
+    if DATE_RE.match(s) and _is_real_date(s):
+        return date.fromisoformat(s).strftime("%d.%m.%Y 0:00")
+    return s
+
+
+def _fmt_export_datetime(value: str) -> str:
+    """ISO → ДД.ММ.ГГГГ Ч:ММ (формат официального примера)."""
+    s = str(value).strip()
+    if DATETIME_RE.match(s) or DATE_RE.match(s):
+        try:
+            dt = datetime.fromisoformat(s)
+        except ValueError:
+            return s
+        return dt.strftime("%d.%m.%Y %H:%M")
+    return s
+
+
+def _fmt_export_boolean(value) -> str:
+    if isinstance(value, bool):
+        value = "true" if value else "false"
+    s = str(value).strip().lower()
+    if s in ("true", "1"):
+        return "ИСТИНА"
+    if s in ("false", "0"):
+        return "ЛОЖЬ"
+    return str(value)
+
+
+def _fmt_export_value(meta: dict, value) -> str:
+    """Приводит значение колонки к формату официального примера CSV."""
+    if isinstance(value, bool):
+        value = "true" if value else "false"
+    s = str(value)
+    typ = (meta.get("type") or "").lower()
+    if typ.startswith("datetime"):
+        return _fmt_export_datetime(s)
+    if typ.startswith("date"):
+        return _fmt_export_date(s)
+    if typ.startswith("boolean"):
+        return _fmt_export_boolean(s)
+    return s
+
+
 def build_export(
     job: dict,
     group_codes: list[str] | None = None,
@@ -1136,9 +1321,7 @@ def build_export(
             ):
                 continue
             value = eff.get(col, "")
-            if isinstance(value, bool):
-                value = "true" if value else "false"
-            set_cell(rrow, col, value)
+            set_cell(rrow, col, _fmt_export_value(meta, value))
         rows.append(rrow)
 
         rep = rec.get("repeats") or {}
@@ -1156,7 +1339,11 @@ def build_export(
                     continue
                 orow = blank_row()
                 for col in rg_cols:
-                    set_cell(orow, col, occ.get(col, ""))
+                    set_cell(
+                        orow,
+                        col,
+                        _fmt_export_value(schema["by_csv"][col], occ.get(col, "")),
+                    )
                 rows.append(orow)
 
     out = io.StringIO()
@@ -1186,26 +1373,42 @@ def _repeat_tokens(schema: dict, rg: str):
     return common[-1], common[:-1], leaves
 
 
-def _ensure_child(parent: ET.Element, tag: str) -> ET.Element:
+NS_SFR = "http://пф.рф/МСЗСР/2026-06-01"
+NS_UT8 = "http://пф.рф/УТ/2025-01-01"
+# «ns0» — зарезервированный префикс ElementTree; он назначается автоматически
+# для пространства имён МСЗСР при сериализации.
+ET.register_namespace("УТ8", NS_UT8)
+
+
+def _q(prefix: str, tag: str) -> str:
+    uri = NS_UT8 if prefix == "УТ8" else NS_SFR
+    return f"{{{uri}}}{tag}"
+
+
+def _ensure_child(parent: ET.Element, qtag: str) -> ET.Element:
     for child in parent:
-        if child.tag == tag:
+        if child.tag == qtag:
             return child
-    return ET.SubElement(parent, tag)
+    return ET.SubElement(parent, qtag)
 
 
-def _ensure_path(parent: ET.Element, tokens: list[str]) -> ET.Element:
+def _ensure_path(parent: ET.Element, tokens: list[str], prefix: str = "ns0") -> ET.Element:
     el = parent
     for token in tokens:
-        el = _ensure_child(el, token)
+        el = _ensure_child(el, _q(prefix, token))
     return el
 
 
-def _add_leaf(parent: ET.Element, tokens: list[str], value: str) -> None:
+def _add_leaf(parent: ET.Element, tokens: list[str], value: str, prefix: str = "ns0") -> None:
     if not tokens:
         return
-    el = _ensure_path(parent, tokens[:-1])
-    child = ET.SubElement(el, tokens[-1])
-    child.text = str(value)
+    el = parent
+    for i, token in enumerate(tokens):
+        if i == len(tokens) - 1:
+            child = ET.SubElement(el, _q(prefix, token))
+            child.text = str(value)
+        else:
+            el = _ensure_child(el, _q(prefix, token))
 
 
 def build_xml(
@@ -1214,20 +1417,28 @@ def build_xml(
     record_ids: set[str] | None = None,
     now: datetime | None = None,
 ) -> tuple[bytes, dict]:
+    """XML вида сведений МСЗСР: ЭДСФР/МСЗСР с пространствами имён СМЭВ."""
     schema = load_schema()
     selected, supplier = _select_records(job, schema, group_codes, record_ids)
     now = now or datetime.now()
     stamp = now.strftime("%Y-%m-%dT%H:%M:%S")
     package_guid = new_guid()
 
-    root = ET.Element("Решения")
-    ET.SubElement(root, "ПоставщикИнформации").text = str(supplier)
-    ET.SubElement(root, "ИДПакета").text = package_guid
+    root = ET.Element(_q("ns0", "ЭДСФР"))
+    mszsr = ET.SubElement(root, _q("ns0", "МСЗСР"))
+    ET.SubElement(mszsr, _q("ns0", "ПоставщикИнформации")).text = str(supplier)
+    ET.SubElement(mszsr, _q("ns0", "ИДПакета")).text = package_guid
 
     context_cols = {"ПоставщикИнформации", "ИДПакета", "КоличествоЗаписей"}
     for code, group, rec in selected:
         eff = _prepared_eff(rec, group, stamp)
-        rec_el = ET.Element("Решение")
+        rec_el = ET.SubElement(mszsr, _q("ns0", "Решение"))
+        ET.SubElement(rec_el, _q("ns0", "ИДЗаписи")).text = str(
+            eff.get("Решение_ИДЗаписи") or ""
+        )
+        ET.SubElement(rec_el, _q("ns0", "ТипДокумента")).text = str(
+            eff.get("Решение_ТипДокумента") or ""
+        )
         emitted: set[str] = set()
         for meta in schema["elements"]:
             rg = meta.get("repeat_group") or ""
@@ -1238,11 +1449,11 @@ def build_xml(
                 rep_tok, parent_toks, leaves = _repeat_tokens(schema, rg)
                 if not rep_tok:
                     continue
-                parent_el = _ensure_path(rec_el, parent_toks)
+                parent_el = _ensure_path(rec_el, parent_toks, "ns0")
                 for occ in (rec.get("repeats") or {}).get(rg) or []:
                     if not any(occ.get(m["csv"]) for m in leaves):
                         continue
-                    block_el = ET.SubElement(parent_el, rep_tok)
+                    block_el = ET.SubElement(parent_el, _q("ns0", rep_tok))
                     for m in leaves:
                         value = occ.get(m["csv"], "")
                         if value in (None, ""):
@@ -1251,22 +1462,35 @@ def build_xml(
                         idx = len(parent_toks) + 1
                         remainder = toks[idx:]
                         if remainder:
-                            _add_leaf(block_el, remainder, value)
+                            _add_leaf(block_el, remainder, value, "ns0")
                         else:
                             block_el.text = str(value)
                 continue
             col = meta["csv"]
-            if not col or col in context_cols:
+            if not col or col in context_cols or col in (
+                "Решение_ИДЗаписи",
+                "Решение_ТипДокумента",
+            ):
                 continue
             value = eff.get(col, "")
             if value in (None, ""):
                 continue
             if isinstance(value, bool):
                 value = "true" if value else "false"
-            _add_leaf(rec_el, _col_tokens(col), str(value))
-        root.append(rec_el)
+            toks = _col_tokens(col)
+            if toks and toks[0] == "Получатель":
+                recv = _ensure_child(rec_el, _q("ns0", "Получатель"))
+                rest = toks[1:]
+                for i, t in enumerate(rest):
+                    if i == len(rest) - 1:
+                        child = ET.SubElement(recv, _q("УТ8", t))
+                        child.text = str(value)
+                    else:
+                        recv = _ensure_child(recv, _q("УТ8", t))
+            else:
+                _add_leaf(rec_el, toks, value, "ns0")
 
-    ET.SubElement(root, "КоличествоЗаписей").text = str(len(selected))
+    ET.SubElement(mszsr, _q("ns0", "КоличествоЗаписей")).text = str(len(selected))
     ET.indent(root, space="  ")
     body = ET.tostring(root, encoding="unicode")
     data = ('<?xml version="1.0" encoding="UTF-8"?>\n' + body + "\n").encode("utf-8")
@@ -1492,8 +1716,12 @@ def profile_counts(schema: dict, kind: str, doc_type: str = "3") -> dict:
 
 
 def required_field_set(schema: dict, kind: str, doc_type: str) -> set[str]:
-    """Колонки, которые нужно помечать как обязательные в форме."""
+    """Колонки, которые нужно помечать как обязательные в форме.
+
+    Только поля, видимые для выбранного типа документа и вида МСЗ(П).
+    """
     cols = set(required_columns(schema, kind, doc_type))
+    visible = visible_columns(schema, kind, doc_type)
     if ONMSZ_SENTINEL in cols:
         cols.discard(ONMSZ_SENTINEL)
         cols.update(
@@ -1509,9 +1737,11 @@ def required_field_set(schema: dict, kind: str, doc_type: str) -> set[str]:
         if req.startswith("Да") or (
             "обязательно, если заполнен" in req and "если не заполнен" not in req
         ):
-            cols.add(m["csv"])
+            if m["csv"] in visible:
+                cols.add(m["csv"])
     # дата рождения связанного лица обязательна по правилу (одна из двух форм)
-    cols.add("Решение_СведенияОНазначении_СвязанноеЛицо_ДатаРождения")
+    if "Решение_СведенияОНазначении_СвязанноеЛицо_ДатаРождения" in visible:
+        cols.add("Решение_СведенияОНазначении_СвязанноеЛицо_ДатаРождения")
     # технические поля генерируются автоматически (ИД записи, пакет, дата-время)
     cols -= AUTO_COLUMNS
     return cols

@@ -3,3 +3,5 @@ __pycache__/
 .pytest_cache/
 venv/
 data/
+AUDIT_REPORT.md
+FIX_CHECKLIST.md

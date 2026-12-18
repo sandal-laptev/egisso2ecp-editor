@@ -1068,3 +1068,4 @@ body.embed-mode .export-backdrop { display: none !important; }
 :root[data-theme="dark"] .theme-moon { display: none; }
 :root[data-theme="dark"] .theme-sun { display: block; }
 .sidebar-collapsed .sidebar-theme { flex: 0 0 30px; }
+\n/* Страница входа */\n.login-body {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  min-height: 100vh;\n  margin: 0;\n  background: var(--bg);\n}\n.login-card {\n  width: 100%;\n  max-width: 360px;\n  padding: 28px;\n  border: 1px solid var(--line);\n  border-radius: 12px;\n  background: #fff;\n  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);\n}\n.login-card h1 { font-size: 1.25rem; margin: 0 0 4px; }\n.login-card .muted { margin: 0 0 16px; }\n.login-card form label { display: block; margin-bottom: 12px; }\n.login-card input { width: 100%; box-sizing: border-box; }\n

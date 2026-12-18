@@ -11,6 +11,11 @@ RULES_PATH = Path(__file__).resolve().parent / "classifiers" / "defaults" / "kms
 _CACHE: dict = {}
 
 
+def reset_cache() -> None:
+    """Полный сброс кэша — вызывать после изменения классификаторов."""
+    _CACHE.clear()
+
+
 def _norm(value: str) -> str:
     return " ".join((value or "").replace("\xa0", " ").split()).strip()
 

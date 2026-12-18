@@ -14,6 +14,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import storage
+
 BASE_DIR = Path(__file__).resolve().parent
 CLASSIFIERS_DIR = Path(
     os.environ.get("EGISSO2ECP_CLASSIFIERS", str(BASE_DIR / "data" / "classifiers"))
@@ -369,7 +371,12 @@ def validate_value(field: str, value: str) -> tuple[bool, str]:
         return True, ""
     meta = MANIFEST.get(key, {})
     items, by_code = _load(key)
+    path, _is_override = raw_path(key)
     if not items:
+        # Файл классификатора есть, но пуст/бит — коды не проверены: не пропускаем.
+        if path is not None:
+            return False, meta.get("title", key)
+        # Классификатор не установлен (например, локальные категории) — проверка формата.
         return True, meta.get("title", key)
     code = _norm(key, value)
     return code in by_code, meta.get("title", key)
@@ -400,16 +407,42 @@ def summary() -> list[dict]:
     return list(by_key.values())
 
 
+MAX_RAW_BYTES = 50 * 1024 * 1024
+MAX_FETCH_PAGE_BYTES = 64 * 1024 * 1024
+
+
+def _reset_kmsz_cache() -> None:
+    """Сбрасывает кэш правил КМСЗ (зависит от названий классификаторов)."""
+    try:
+        import kmsz_rules
+
+        kmsz_rules.reset_cache()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _require_valid_csv(key: str, raw: bytes) -> None:
+    """Не даёт записать пустой/битый файл вместо рабочего классификатора."""
+    if len(raw) > MAX_RAW_BYTES:
+        raise ValueError(
+            f"файл классификатора слишком большой ({len(raw)} байт, лимит {MAX_RAW_BYTES})"
+        )
+    header, body = csv_matrix(raw)
+    if not header or not body:
+        raise ValueError(f"файл классификатора {key} пуст или не является CSV")
+
+
 def save_raw(key: str, raw: bytes) -> str:
     meta = MANIFEST.get(key)
     if not meta:
         raise KeyError(key)
+    _require_valid_csv(key, raw)
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     path = RAW_DIR / meta["raw"]
-    tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(raw)
-    tmp.replace(path)
+    with storage.locked(path):
+        storage.atomic_write_bytes(path, raw)
     _CACHE.pop(key, None)
+    _reset_kmsz_cache()
     return str(path)
 
 
@@ -420,10 +453,12 @@ def reset_raw(key: str) -> bool:
         raise KeyError(key)
     path = RAW_DIR / meta["raw"]
     removed = False
-    if path.is_file():
-        path.unlink()
-        removed = True
+    with storage.locked(path):
+        if path.is_file():
+            path.unlink()
+            removed = True
     _CACHE.pop(key, None)
+    _reset_kmsz_cache()
     return removed
 
 def esni_classifier_id(key: str) -> str | None:
@@ -467,10 +502,26 @@ def fetch_from_esni(key: str, page_size: int = 1000, max_rows: int = 120000) -> 
         )
         req = urllib.request.Request(url, headers={"Accept": "application/json"})
         with urllib.request.urlopen(req, timeout=60) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if "json" not in ctype:
+                raise ValueError(
+                    f"неожиданный Content-Type ответа ЕСНСИ: {ctype or 'отсутствует'}"
+                )
+            raw = resp.read(MAX_FETCH_PAGE_BYTES + 1)
+            if len(raw) > MAX_FETCH_PAGE_BYTES:
+                raise ValueError(
+                    f"ответ ЕСНСИ больше {MAX_FETCH_PAGE_BYTES} байт — обновление прервано"
+                )
+            data = json.loads(raw.decode("utf-8"))
+            if not isinstance(data, dict) or not isinstance(data.get("header"), list):
+                raise ValueError("ответ ЕСНСИ имеет неожиданную структуру")
+            return data
 
     first = api(1)
-    header = [h.get("value", "") for h in first.get("header", [])]
+    header = [
+        (h.get("value", "") if isinstance(h, dict) else "")
+        for h in first.get("header", [])
+    ]
     total = int(first.get("total") or 0)
     if total > max_rows:
         raise ValueError(

@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import io
+import functools
 import hashlib
+import hmac
 import json
+import secrets
 import shutil
 import os
 import re
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -31,6 +35,7 @@ from flask import (
 import ecp
 import kmsz_rules
 import classifiers
+import storage
 
 BASE_DIR = Path(__file__).resolve().parent
 ECP_STORE = Path(
@@ -160,6 +165,13 @@ DOCS_META = [
 MAX_BYTES = 50 * 1024 * 1024
 ECP_LOCK = threading.RLock()
 
+
+@contextmanager
+def _locked(path: Path):
+    """Потоковая (RLock) + межпроцессная (flock) блокировка на файл хранилища."""
+    with ECP_LOCK, storage.locked(path):
+        yield
+
 # Реквизиты, общие для всех формирований (хранятся вне формирований, в data/)
 GLOBAL_COLUMNS = [
     "ПоставщикИнформации",
@@ -181,26 +193,116 @@ def _global_store_path() -> Path:
 
 def _load_global_store() -> dict:
     p = _global_store_path()
-    if p.is_file():
-        try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                data.setdefault("settings", {})
-                return data
-        except (OSError, ValueError):
-            pass
-    return {"settings": {}}
+    if not p.is_file():
+        return {"settings": {}}
+    data = storage.load_json(p)
+    if not isinstance(data, dict):
+        raise storage.StoreCorruptedError(f"файл хранилища {p} имеет неожиданную структуру")
+    data.setdefault("settings", {})
+    return data
 
 
 def _save_global_store(data: dict) -> None:
     p = _global_store_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(p)
+    storage.atomic_write_text(p, json.dumps(data, ensure_ascii=False, indent=1))
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = MAX_BYTES
-app.secret_key = os.environ.get("EGISSO2ECP_SECRET", "egisso2ecp-local-secret")
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+_DEV_MODE = os.environ.get("EGISSO2ECP_DEV") == "1"
+app.secret_key = os.environ.get("EGISSO2ECP_SECRET") or (
+    "egisso2ecp-local-secret" if _DEV_MODE else ""
+)
+
+
+# --- аутентификация и роли -------------------------------------------------
+
+_ROLE_ENV = (
+    ("admin", "EGISSO2ECP_ADMIN_USER", "EGISSO2ECP_ADMIN_PASSWORD"),
+    ("editor", "EGISSO2ECP_USER", "EGISSO2ECP_PASSWORD"),
+    ("viewer", "EGISSO2ECP_VIEWER_USER", "EGISSO2ECP_VIEWER_PASSWORD"),
+)
+
+
+PUBLIC_ENDPOINTS = {"login_page", "login_do", "logout", "static", "pwa_manifest", "pwa_sw"}
+
+
+def _auth_enabled() -> bool:
+    return os.environ.get("EGISSO2ECP_AUTH", "on").strip().lower() != "off"
+
+
+def _users() -> dict[str, tuple[str, str]]:
+    users: dict[str, tuple[str, str]] = {}
+    for role, uvar, pvar in _ROLE_ENV:
+        username = os.environ.get(uvar, "").strip()
+        password = os.environ.get(pvar, "")
+        if username and password:
+            users.setdefault(username, (password, role))
+    return users
+
+
+def _check_startup_config() -> None:
+    if _DEV_MODE:
+        return
+    secret = os.environ.get("EGISSO2ECP_SECRET", "")
+    if not secret or secret == "egisso2ecp-local-secret":
+        raise RuntimeError(
+            "EGISSO2ECP_SECRET не задан или равен значению по умолчанию — "
+            "задайте уникальный секрет перед запуском"
+        )
+    if _auth_enabled() and not _users():
+        raise RuntimeError(
+            "аутентификация включена, но пользователи не заданы — укажите "
+            "EGISSO2ECP_USER/EGISSO2ECP_PASSWORD (или *_ADMIN_*/_VIEWER_*) либо "
+            "явно отключите проверку (EGISSO2ECP_AUTH=off только для доверенной сети)"
+        )
+
+
+_check_startup_config()
+
+
+def _current_user() -> str:
+    try:
+        return session.get("user") or ""
+    except RuntimeError:
+        return ""
+
+
+def _csrf_token() -> str:
+    token = session.get("csrf_token")
+    if not token:
+        token = secrets.token_hex(16)
+        session["csrf_token"] = token
+    return token
+
+
+def admin_required(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        if _auth_enabled() and session.get("role") != "admin":
+            abort(403)
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+@app.before_request
+def _require_auth_and_csrf():
+    if not _auth_enabled() or request.endpoint in PUBLIC_ENDPOINTS:
+        return None
+    user = session.get("user")
+    if not user:
+        if request.method in ("GET", "HEAD"):
+            return redirect(url_for("login_page", next=request.full_path.rstrip("?")))
+        return jsonify({"error": "Требуется вход"}), 401
+    if request.method == "POST":
+        if session.get("role") == "viewer":
+            return jsonify({"error": "Роль «просмотр» не позволяет изменять данные"}), 403
+        token = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token", "")
+        expected = session.get("csrf_token") or ""
+        if not expected or not token or not hmac.compare_digest(str(token), str(expected)):
+            return jsonify({"error": "Неверный CSRF-токен — обновите страницу и повторите"}), 400
+    return None
 
 
 FIELD_LABELS = {
@@ -368,10 +470,11 @@ def clean_name(raw: str) -> str:
 def _load_registry() -> dict:
     data = {}
     if FORMATION_REGISTRY.is_file():
-        try:
-            data = json.loads(FORMATION_REGISTRY.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
+        data = storage.load_json(FORMATION_REGISTRY)
+        if not isinstance(data, dict):
+            raise storage.StoreCorruptedError(
+                f"файл реестра {FORMATION_REGISTRY} имеет неожиданную структуру"
+            )
     items = data.get("items") or []
     if not items:
         items.insert(
@@ -390,10 +493,9 @@ def _load_registry() -> dict:
 
 
 def _save_registry(reg: dict) -> None:
-    FORMATION_REGISTRY.parent.mkdir(parents=True, exist_ok=True)
-    tmp = FORMATION_REGISTRY.with_suffix(".tmp")
-    tmp.write_text(json.dumps(reg, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(FORMATION_REGISTRY)
+    storage.atomic_write_text(
+        FORMATION_REGISTRY, json.dumps(reg, ensure_ascii=False, indent=1)
+    )
 
 
 def _active_items(reg: dict) -> list[dict]:
@@ -425,36 +527,62 @@ def _current_store_path() -> Path:
     return _store_path_for(_current_formation_id())
 
 
+def _active_globals(global_settings: dict) -> set[str]:
+    return {col for col in GLOBAL_COLUMNS if str(global_settings.get(col, "")).strip()}
+
+
+def _hide_globals(store: dict, active_globals: set[str]) -> None:
+    """Прячет локальные значения активных глобальных колонок в _hidden_globals."""
+    for group in (store.get("groups") or {}).values():
+        for rec in group.get("records") or []:
+            fields = rec.setdefault("fields", {})
+            stash = rec.setdefault("_hidden_globals", {})
+            for col in active_globals:
+                if col in fields:
+                    stash[col] = fields.pop(col)
+
+
+def _restore_globals(store: dict, active_globals: set[str]) -> None:
+    """Возвращает локальные значения из _hidden_globals обратно в fields."""
+    for group in (store.get("groups") or {}).values():
+        for rec in group.get("records") or []:
+            fields = rec.setdefault("fields", {})
+            stash = rec.get("_hidden_globals") or {}
+            for col, value in stash.items():
+                if col not in fields:
+                    fields[col] = value
+
+
 def _load_ecp_store() -> dict:
     path = _current_store_path()
     store = ecp.load_store(path)
-    if ecp.fix_snils_in_store(store):
-        ecp.save_store(store, path)
+    # нормализация СНИЛС только в памяти; запись — при сохранении (не при чтении)
+    ecp.fix_snils_in_store(store)
     global_settings = _load_global_store().get("settings") or {}
-    active_globals = {col for col in GLOBAL_COLUMNS if str(global_settings.get(col, "")).strip()}
+    active_globals = _active_globals(global_settings)
     for group in (store.get("groups") or {}).values():
         settings = group.setdefault("settings", {})
         for col in active_globals:
             settings[col] = global_settings[col]
-        for rec in group.get("records") or []:
-            fields = rec.get("fields") or {}
-            for col in active_globals:
-                fields.pop(col, None)
+    _hide_globals(store, active_globals)
     return store
 
 
 def _save_ecp_store(store: dict) -> None:
+    ecp.fix_snils_in_store(store)
     global_settings = _load_global_store().get("settings") or {}
-    active_globals = {col for col in GLOBAL_COLUMNS if str(global_settings.get(col, "")).strip()}
+    active_globals = _active_globals(global_settings)
     for group in (store.get("groups") or {}).values():
         settings = group.get("settings") or {}
         for col in active_globals:
             settings.pop(col, None)
-        for rec in group.get("records") or []:
-            fields = rec.get("fields") or {}
-            for col in active_globals:
-                fields.pop(col, None)
-    ecp.save_store(store, _current_store_path())
+    # локальные значения глобальных колонок сохраняем в файле, чтобы они
+    # не терялись при снятии глобальной настройки (D-16)
+    _restore_globals(store, active_globals)
+    try:
+        ecp.save_store(store, _current_store_path())
+    finally:
+        _hide_globals(store, active_globals)
 
 
 def _journal_add(store: dict, kind: str, text: str, details: str = "") -> None:
@@ -465,6 +593,7 @@ def _journal_add(store: dict, kind: str, text: str, details: str = "") -> None:
             "type": kind,
             "text": text,
             "details": details,
+            "user": _current_user(),
         }
     )
     if len(entries) > 500:
@@ -498,9 +627,15 @@ def _inject_formations():
             "formations": _active_items(reg),
             "current_formation": cur,
             "export_journal": _export_journal(store),
+            "csrf_token": _csrf_token(),
         }
     except Exception:  # noqa: BLE001
-        return {"formations": [], "current_formation": {}, "export_journal": []}
+        return {
+            "formations": [],
+            "current_formation": {},
+            "export_journal": [],
+            "csrf_token": "",
+        }
 
 
 HISTORY_LIMIT = 50
@@ -520,7 +655,11 @@ def _history_root() -> Path:
 
 
 def _record_hash(rec: dict) -> str:
-    payload = {k: v for k, v in (rec or {}).items() if k != "last_export"}
+    payload = {
+        k: v
+        for k, v in (rec or {}).items()
+        if k != "last_export" and not k.startswith("_")
+    }
     data = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
 
@@ -893,6 +1032,54 @@ def _groups_context() -> tuple[list[dict], int, int]:
     return groups, total_records, total_bad
 
 
+# --- вход и выход ---------------------------------------------------------
+
+@app.get("/login")
+def login_page():
+    return render_template(
+        "login.html",
+        error=request.args.get("error"),
+        next_url=request.args.get("next", ""),
+    )
+
+
+@app.post("/login")
+def login_do():
+    username = (request.form.get("username") or "").strip()
+    password = request.form.get("password") or ""
+    entry = _users().get(username)
+    if entry and hmac.compare_digest(entry[0], password):
+        session.clear()
+        session["user"] = username
+        session["role"] = entry[1]
+        session["csrf_token"] = secrets.token_hex(16)
+        next_url = (request.form.get("next") or "").strip()
+        if next_url.startswith("/") and not next_url.startswith("//"):
+            return redirect(next_url)
+        return redirect(url_for("ecp_upload"))
+    return redirect(url_for("login_page", error="Неверное имя пользователя или пароль"))
+
+
+@app.post("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login_page"))
+
+
+@app.errorhandler(storage.StoreCorruptedError)
+def _store_corrupted(exc):
+    return (
+        "Хранилище повреждено — изменения заблокированы. "
+        f"{exc}. Восстановите файл из резервной копии и перезапустите приложение.",
+        500,
+    )
+
+
+@app.errorhandler(storage.LockTimeoutError)
+def _lock_timeout(exc):
+    return f"Сервис занят другой операцией записи. {exc}. Повторите через минуту.", 503
+
+
 @app.route("/")
 def index():
     return redirect(url_for("ecp_upload"))
@@ -933,7 +1120,7 @@ def ecp_upload_do():
         return redirect(url_for("ecp_upload", error=f"Не удалось прочитать CSV: {exc}"))
     if not rows:
         return redirect(url_for("ecp_upload", error="В файле нет строк с данными"))
-    with ECP_LOCK:
+    with _locked(_current_store_path()):
         store = _load_ecp_store()
         summary = ecp.merge_job(store, name, rows)
         _journal_add(
@@ -966,7 +1153,7 @@ def ecp_reset():
         return redirect(
             url_for("ecp_upload", error="Название формирования введено неверно — данные не очищены")
         )
-    with ECP_LOCK:
+    with _locked(_current_store_path()):
         store = _load_ecp_store()
         fid = _current_formation_id()
         for g in (store.get("groups") or {}).values():
@@ -1004,15 +1191,16 @@ def global_settings():
 
 @app.post("/global")
 def global_save():
-    data = _load_global_store()
-    settings = data.setdefault("settings", {})
-    allowed = set(GLOBAL_COLUMNS)
-    for key, value in request.form.items():
-        if key.startswith("g__"):
-            col = key[3:]
-            if col in allowed:
-                settings[col] = value.strip()
-    _save_global_store(data)
+    with _locked(_global_store_path()):
+        data = _load_global_store()
+        settings = data.setdefault("settings", {})
+        allowed = set(GLOBAL_COLUMNS)
+        for key, value in request.form.items():
+            if key.startswith("g__"):
+                col = key[3:]
+                if col in allowed:
+                    settings[col] = value.strip()
+        _save_global_store(data)
     return redirect(url_for("global_settings", saved="1"))
 
 
@@ -1082,12 +1270,12 @@ def formations_create():
         "created_at": time.strftime("%Y-%m-%d %H:%M"),
         "store": f"{fid}.json",
     }
-    with ECP_LOCK:
+    with _locked(FORMATION_REGISTRY):
         reg = _load_registry()
         reg["items"].append(item)
         _save_registry(reg)
     session["formation_id"] = fid
-    with ECP_LOCK:
+    with _locked(path := _store_path_for(fid)):
         store = ecp.empty_store()
         _journal_add(store, "create", f"Формирование создано: {title}")
         path = _store_path_for(fid)
@@ -1123,7 +1311,7 @@ def formation_add_empty(fid: str):
     if item is None or item.get("archived"):
         return redirect(url_for("formations_page", error="Формирование не найдено"))
     session["formation_id"] = fid
-    with ECP_LOCK:
+    with _locked(_store_path_for(fid)):
         path = _store_path_for(fid)
         store = ecp.load_store(path)
         rec = ecp.add_template_record(store, item.get("scenario_slug", ""), "—")
@@ -1143,8 +1331,9 @@ def formation_switch():
 
 
 @app.post("/formations/<fid>/archive")
+@admin_required
 def formation_archive(fid: str):
-    with ECP_LOCK:
+    with _locked(FORMATION_REGISTRY):
         reg = _load_registry()
         item = next((i for i in reg["items"] if i.get("id") == fid), None)
         if item is None:
@@ -1158,9 +1347,10 @@ def formation_archive(fid: str):
         _save_registry(reg)
     try:
         path = _store_path_for(fid)
-        store = ecp.load_store(path)
-        _journal_add(store, "archive", "Формирование перемещено в архив")
-        ecp.save_store(store, path)
+        with _locked(path):
+            store = ecp.load_store(path)
+            _journal_add(store, "archive", "Формирование перемещено в архив")
+            ecp.save_store(store, path)
     except OSError:
         pass
     if session.get("formation_id") == fid:
@@ -1169,8 +1359,9 @@ def formation_archive(fid: str):
 
 
 @app.post("/formations/<fid>/restore")
+@admin_required
 def formation_restore(fid: str):
-    with ECP_LOCK:
+    with _locked(FORMATION_REGISTRY):
         reg = _load_registry()
         item = next((i for i in reg["items"] if i.get("id") == fid), None)
         if item is None:
@@ -1180,17 +1371,19 @@ def formation_restore(fid: str):
         _save_registry(reg)
     try:
         path = _store_path_for(fid)
-        store = ecp.load_store(path)
-        _journal_add(store, "restore_archive", "Формирование восстановлено из архива")
-        ecp.save_store(store, path)
+        with _locked(path):
+            store = ecp.load_store(path)
+            _journal_add(store, "restore_archive", "Формирование восстановлено из архива")
+            ecp.save_store(store, path)
     except OSError:
         pass
     return redirect(url_for("formations_page"))
 
 
 @app.post("/formations/<fid>/delete")
+@admin_required
 def formation_delete(fid: str):
-    with ECP_LOCK:
+    with _locked(FORMATION_REGISTRY):
         reg = _load_registry()
         item = next((i for i in reg["items"] if i.get("id") == fid), None)
         if item is None:
@@ -1267,7 +1460,7 @@ def ecp_common():
 
 @app.post("/common/<code>")
 def ecp_common_save(code: str):
-    with ECP_LOCK:
+    with _locked(_current_store_path()):
         store = _load_ecp_store()
         group = (store.get("groups") or {}).get(code)
         if group is None:
@@ -1407,6 +1600,8 @@ def _parse_repeat_map(form) -> dict[str, dict[int, dict[str, str]]]:
         if len(parts) != 3:
             continue
         rg, idx, col = parts
+        if col == "occ_id":
+            continue
         try:
             idx_i = int(idx)
         except ValueError:
@@ -1415,13 +1610,94 @@ def _parse_repeat_map(form) -> dict[str, dict[int, dict[str, str]]]:
     return raw
 
 
+def _parse_repeat_ids(form) -> dict[str, dict[int, str]]:
+    out: dict[str, dict[int, str]] = {}
+    for key, value in form.items():
+        if not key.startswith("r__"):
+            continue
+        parts = key[3:].split("__", 2)
+        if len(parts) != 3 or parts[2] != "occ_id":
+            continue
+        try:
+            idx_i = int(parts[1])
+        except ValueError:
+            continue
+        out.setdefault(parts[0], {})[idx_i] = value.strip()
+    return out
+
+
+def _new_occ_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+def _repeat_row_clean(cols: dict[str, str]) -> dict[str, str]:
+    return {k: v for k, v in cols.items() if v and k != "occ_id"}
+
+
+def _apply_repeats_full(form, old_repeats: dict) -> dict:
+    """Полное сохранение: записи формируются только из отправленных строк.
+
+    Удалённые строки не сохраняются (совпадение по occ_id, для старых записей —
+    по индексу).
+    """
+    raw = _parse_repeat_map(form)
+    occ_ids = _parse_repeat_ids(form)
+    out: dict[str, list[dict]] = {}
+    for rg, by_idx in raw.items():
+        old_list = old_repeats.get(rg) or []
+        by_occ = {o.get("occ_id"): o for o in old_list if o.get("occ_id")}
+        rows: list[dict] = []
+        for idx in sorted(by_idx):
+            cols = _repeat_row_clean(by_idx[idx])
+            if not cols:
+                continue
+            oid = occ_ids.get(rg, {}).get(idx, "")
+            target = by_occ.get(oid) if oid else None
+            if target is None and idx < len(old_list) and not old_list[idx].get("occ_id"):
+                target = old_list[idx]
+            row = dict(cols)
+            row["occ_id"] = (target.get("occ_id") if target else "") or _new_occ_id()
+            rows.append(row)
+        if rows:
+            out[rg] = rows
+    return out
+
+
+def _apply_repeats_partial(form, old_repeats: dict) -> dict:
+    """Частичное сохранение: обновляются отправленные строки, остальные сохраняются."""
+    raw = _parse_repeat_map(form)
+    occ_ids = _parse_repeat_ids(form)
+    out: dict[str, list[dict]] = {}
+    for rg, old_list in old_repeats.items():
+        out[rg] = [dict(o) for o in (old_list or [])]
+    for rg, by_idx in raw.items():
+        rows = out.setdefault(rg, [])
+        by_occ = {o.get("occ_id"): o for o in rows if o.get("occ_id")}
+        for idx in sorted(by_idx):
+            cols = _repeat_row_clean(by_idx[idx])
+            if not cols:
+                continue
+            oid = occ_ids.get(rg, {}).get(idx, "")
+            target = by_occ.get(oid) if oid else None
+            if target is None and idx < len(rows) and not rows[idx].get("occ_id"):
+                target = rows[idx]
+            if target is not None:
+                target.update(cols)
+                target.setdefault("occ_id", _new_occ_id())
+            else:
+                row = dict(cols)
+                row["occ_id"] = _new_occ_id()
+                rows.append(row)
+    return out
+
+
 def _parse_repeats(form) -> dict[str, list[dict[str, str]]]:
     raw = _parse_repeat_map(form)
     out: dict[str, list[dict[str, str]]] = {}
     for rg, by_idx in raw.items():
         rows = []
         for idx in sorted(by_idx):
-            row = {k: v for k, v in by_idx[idx].items() if v}
+            row = _repeat_row_clean(by_idx[idx])
             if row:
                 rows.append(row)
         out[rg] = rows
@@ -1433,7 +1709,7 @@ def ecp_record_save(rid: str):
     schema = ecp.load_schema()
     leaf_cols = {m["csv"] for m in schema["leaves"]}
     repeated_cols = {m["csv"] for m in schema["leaves"] if m.get("repeat_group")}
-    with ECP_LOCK:
+    with _locked(_current_store_path()):
         store = _load_ecp_store()
         fid = _current_formation_id()
         code, group, rec = _find_record(store, rid)
@@ -1452,20 +1728,9 @@ def ecp_record_save(rid: str):
             or request.args.get("only_missing") == "1"
         )
         if partial:
-            merged = {}
-            old_reps = rec.get("repeats") or {}
-            raw_map = _parse_repeat_map(request.form)
-            for rg, old_list in old_reps.items():
-                merged[rg] = [dict(o) for o in (old_list or [])]
-            for rg, by_idx in raw_map.items():
-                rows = merged.setdefault(rg, [])
-                for idx, cols in by_idx.items():
-                    while len(rows) <= idx:
-                        rows.append({})
-                    rows[idx].update({k: v for k, v in cols.items() if v})
-            rec["repeats"] = merged
+            rec["repeats"] = _apply_repeats_partial(request.form, rec.get("repeats") or {})
         else:
-            rec["repeats"] = _parse_repeats(request.form)
+            rec["repeats"] = _apply_repeats_full(request.form, rec.get("repeats") or {})
         _journal_add(store, "record_save", f"Сохранена запись: {ecp.record_label(rec)}")
         _save_ecp_store(store)
         _snapshot_record(fid, rec, "save")
@@ -1484,7 +1749,7 @@ def ecp_record_save(rid: str):
 
 @app.post("/record/<rid>/restore/<name>")
 def ecp_record_restore(rid: str, name: str):
-    with ECP_LOCK:
+    with _locked(_current_store_path()):
         store = _load_ecp_store()
         fid = _current_formation_id()
         _code, _group, rec = _find_record(store, rid)
@@ -1530,14 +1795,8 @@ def ecp_validation():
     )
 
 
-@app.get("/export")
-def ecp_export():
-    store = _load_ecp_store()
-    code = (request.args.get("group") or "").strip()
-    codes = [code] if code else None
-    ids = {v for v in request.args.getlist("id") if v} or None
-    fmt = (request.args.get("format") or "csv").lower()
-    selected_ids = set()
+def _selected_ids(store: dict, code: str, ids: set[str] | None) -> set[str]:
+    selected_ids: set[str] = set()
     for c, grp in (store.get("groups") or {}).items():
         if code and c != code:
             continue
@@ -1545,6 +1804,34 @@ def ecp_export():
             if ids is not None and rec.get("id") not in ids:
                 continue
             selected_ids.add(rec.get("id"))
+    return selected_ids
+
+
+def _prepare_export_requisites(store: dict, selected_ids: set[str], stamp: str) -> bool:
+    """Сохраняет сгенерированные ИДЗаписи и ТехническиеДатаВремя в запись (D-14)."""
+    changed = False
+    for grp in (store.get("groups") or {}).values():
+        for rec in grp.get("records") or []:
+            if rec.get("id") not in selected_ids:
+                continue
+            fields = rec.setdefault("fields", {})
+            if not fields.get("Решение_ИДЗаписи"):
+                fields["Решение_ИДЗаписи"] = ecp.new_guid()
+                changed = True
+            if not fields.get("Решение_РеквизитыРешения_ТехническиеДатаВремя"):
+                fields["Решение_РеквизитыРешения_ТехническиеДатаВремя"] = stamp
+                changed = True
+    return changed
+
+
+@app.get("/export")
+def ecp_export():
+    code = (request.args.get("group") or "").strip()
+    codes = [code] if code else None
+    ids = {v for v in request.args.getlist("id") if v} or None
+    fmt = (request.args.get("format") or "csv").lower()
+    store = _load_ecp_store()
+    selected_ids = _selected_ids(store, code, ids)
     gaps = ecp.package_gaps(store, selected_ids)
     repeats = _export_repeats(store, selected_ids)
     need_partial = bool(gaps) and request.args.get("confirm_partial") != "1"
@@ -1562,14 +1849,23 @@ def ecp_export():
             ids=sorted(ids or []),
         )
     try:
-        if fmt == "xml":
-            data, meta = ecp.build_xml(store, codes, ids)
-            ext = "xml"
-            mimetype = "application/xml"
-        else:
-            data, meta = ecp.build_export(store, codes, ids)
-            ext = "csv"
-            mimetype = "text/csv; charset=utf-8"
+        # чтение, построение пакета и пометка — в одной критической секции (D-04)
+        with _locked(_current_store_path()):
+            store = _load_ecp_store()
+            selected_ids = _selected_ids(store, code, ids)
+            stamp = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+            if _prepare_export_requisites(store, selected_ids, stamp):
+                _save_ecp_store(store)
+            if fmt == "xml":
+                data, meta = ecp.build_xml(store, codes, ids)
+                ext = "xml"
+                mimetype = "application/xml"
+            else:
+                data, meta = ecp.build_export(store, codes, ids)
+                ext = "csv"
+                mimetype = "text/csv; charset=utf-8"
+            _mark_exported(store, selected_ids, fmt, str(meta.get("package_id") or ""))
+            _save_ecp_store(store)
     except ecp.ExportError as exc:
         groups, total_records, total_bad = _groups_context()
         schema = ecp.load_schema()
@@ -1585,10 +1881,6 @@ def ecp_export():
             packages=_package_report(store, {}),
             export_error=True,
         )
-    with ECP_LOCK:
-        fresh = _load_ecp_store()
-        _mark_exported(fresh, selected_ids, fmt, str(meta.get("package_id") or ""))
-        _save_ecp_store(fresh)
     parts = []
     if code:
         parts.append(f"lmsz-{code}")
@@ -1624,6 +1916,7 @@ def classifiers_page():
 
 
 @app.post("/classifiers/upload")
+@admin_required
 def classifiers_upload():
     key = (request.form.get("key") or "").strip()
     upload = request.files.get("file")
@@ -1636,6 +1929,7 @@ def classifiers_upload():
 
 
 @app.post("/classifiers/fetch/<key>")
+@admin_required
 def classifiers_fetch(key: str):
     if key not in classifiers.MANIFEST:
         return redirect(url_for("classifiers_page", error="Неизвестный классификатор"))
@@ -1795,6 +2089,7 @@ def pwa_sw():
 
 
 @app.post("/classifiers/reset")
+@admin_required
 def classifiers_reset():
     key = (request.form.get("key") or "").strip()
     if key not in classifiers.MANIFEST:

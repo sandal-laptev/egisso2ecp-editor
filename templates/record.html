@@ -108,6 +108,7 @@
       {% for occ in occs %}
       {% set idx = loop.index0 %}
       <div class="repeat-row">
+        <input type="hidden" name="r__{{ rg }}__{{ idx }}__occ_id" value="{{ occ.get('occ_id', '') }}">
         <div class="field-row">
           {% for f in section.fields %}
           {% set v = occ.get(f.csv, '') %}
@@ -151,6 +152,7 @@
     <button type="button" class="btn-small" onclick="addRepeat(this)">Добавить</button>
     <template class="repeat-tpl">
       <div class="repeat-row">
+        <input type="hidden" name="r__{{ rg }}__INDEX__occ_id" value="">
         <div class="field-row">
           {% for f in section.fields %}
                     <label data-field="{{ f.csv }}" data-repeat-group="{{ rg }}" data-repeat-index="INDEX">

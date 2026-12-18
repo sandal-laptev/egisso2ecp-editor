@@ -4,10 +4,15 @@ import csv
 import io
 import re
 import tempfile
+from datetime import datetime
 from pathlib import Path
+
+import pytest
 
 import ecp
 import classifiers
+import kmsz_rules
+import storage
 
 import app as webapp  # noqa: E402
 
@@ -95,15 +100,27 @@ def test_merge_accumulates_without_duplicates():
     store = ecp.empty_store()
     rows = ecp.read_source_rows(SAMPLE2.encode("utf-8"))
     s1 = ecp.merge_job(store, "part1.csv", rows[:1])
-    assert s1["added"] == 1 and s1["updated"] == 0
+    assert s1["added"] == 1 and s1["updated"] == 0 and s1["matched"] == 0
+    # повторный импорт без изменений: ключ найден, данные те же — matched, не updated
     s2 = ecp.merge_job(store, "part2.csv", rows)
-    assert s2["added"] == 1 and s2["updated"] == 1
+    assert s2["added"] == 1 and s2["updated"] == 0 and s2["matched"] == 1
     recs = store["groups"]["1"]["records"]
     assert len(recs) == 2
     recs[0]["fields"]["Решение_РеквизитыРешения_НомерРешения"] = "42-1"
-    ecp.merge_job(store, "part3.csv", rows[:1])
+    s3 = ecp.merge_job(store, "part3.csv", rows[:1])
+    assert s3["updated"] == 0 and s3["matched"] == 1
     assert recs[0]["fields"]["Решение_РеквизитыРешения_НомерРешения"] == "42-1"
     assert len(recs) == 2
+
+
+def test_merge_deduplicates_keys_within_one_file():
+    store = ecp.empty_store()
+    rows = ecp.read_source_rows((HEADER + "\n" + ROW + "\n" + ROW + "\n").encode("utf-8"))
+    summary = ecp.merge_job(store, "dup.csv", rows)
+    assert summary["added"] == 1
+    assert summary["matched"] == 1
+    recs = store["groups"]["1"]["records"]
+    assert len(recs) == 1
 
 
 def test_profile_depends_on_measure_kind():
@@ -187,13 +204,17 @@ def test_xml_export():
     text = data.decode("utf-8")
     assert meta["records"] == 1
     assert text.startswith('<?xml version="1.0" encoding="UTF-8"?>')
-    assert "<Решения>" in text
-    assert "<ПоставщикИнформации>12345</ПоставщикИнформации>" in text
-    assert "<Решение>" in text
-    assert "<Получатель>" in text and "<СНИЛС>022-750-024 04</СНИЛС>" in text
-    assert "<ПериодыНазначения>" in text
-    assert "<СвязанноеЛицо>" in text
-    assert "<КоличествоЗаписей>1</КоличествоЗаписей>" in text
+    assert "<ns0:ЭДСФР" in text
+    assert 'xmlns:ns0="http://пф.рф/МСЗСР/2026-06-01"' in text
+    assert 'xmlns:УТ8="http://пф.рф/УТ/2025-01-01"' in text
+    assert "<ns0:МСЗСР>" in text
+    assert "<ns0:ПоставщикИнформации>12345</ns0:ПоставщикИнформации>" in text
+    assert "<ns0:Решение>" in text
+    assert "<ns0:ИДЗаписи>" in text
+    assert "<ns0:Получатель>" in text and "<УТ8:СНИЛС>022-750-024 04</УТ8:СНИЛС>" in text
+    assert "<ns0:ПериодыНазначения>" in text
+    assert "<ns0:СвязанноеЛицо>" in text
+    assert "<ns0:КоличествоЗаписей>1</ns0:КоличествоЗаписей>" in text
 
 
 def test_web_flow_three_stages():
@@ -279,7 +300,7 @@ def test_web_flow_three_stages():
 
     r = client.get(f"/export?id={rid}&format=xml&confirm_repeat=1")
     assert r.status_code == 200
-    assert "<Решения>" in r.data.decode("utf-8")
+    assert "<ns0:ЭДСФР" in r.data.decode("utf-8")
     assert r.headers["Content-Type"].startswith("application/xml")
 
 
@@ -609,3 +630,207 @@ def test_empty_template_record_by_scenario():
     assert r.status_code == 302 and "/record/" in r.headers["Location"]
     store = ecp.load_store(webapp._store_path_for(item["id"]))
     assert len(store["groups"]["—"]["records"]) == 1
+
+
+# --- проверки из чек-листа исправлений (AUDIT_REPORT) -----------------------
+
+
+def _filled_job(kind="money"):
+    rows = ecp.read_source_rows(SAMPLE.encode("utf-8"))
+    job = ecp.make_job("sample.csv", rows)
+    fill_for_export(job, kind=kind)
+    return job
+
+
+def test_repeat_fields_type_negative_classifier_date_validation():
+    job = _filled_job()
+    rec = job["groups"]["1"]["records"][0]
+    period = rec["repeats"]["3.11.1.6"][0]
+    period["Решение_СведенияОНазначении_ПериодыНазначения_СуммаКоличество"] = "-5"
+    period["Решение_СведенияОНазначении_ПериодыНазначения_ЕдИзмерения"] = "999999"
+    period["Решение_СведенияОНазначении_ПериодыНазначения_ДатаС"] = "2025-02-30"
+    errs = ecp.validate_job(job, ecp.load_schema())[0]["errors"]
+    assert any("не может быть отрицательным" in e for e in errs)
+    assert any("999999" in e and "отсутствует в справочнике" in e for e in errs)
+    assert any("несуществующая дата" in e and "2025-02-30" in e for e in errs)
+    # корректный повтор проходит без ошибок
+    period["Решение_СведенияОНазначении_ПериодыНазначения_СуммаКоличество"] = "17107.00"
+    period["Решение_СведенияОНазначении_ПериодыНазначения_ЕдИзмерения"] = "383"
+    period["Решение_СведенияОНазначении_ПериодыНазначения_ДатаС"] = "2025-02-28"
+    assert ecp.validate_job(job, ecp.load_schema())[0]["errors"] == []
+
+
+def test_doc_type_must_match_measure_kind():
+    job = _filled_job(kind="certificate")
+    rec = job["groups"]["1"]["records"][0]
+    rec["fields"]["Решение_ТипДокумента"] = "8"
+    errs = ecp.validate_job(job, ecp.load_schema())[0]["errors"]
+    assert any("не предусмотрен для вида МСЗ(П)" in e and "8" in e for e in errs)
+    rec["fields"]["Решение_ТипДокумента"] = "3"
+    errs = ecp.validate_job(job, ecp.load_schema())[0]["errors"]
+    assert not any("не предусмотрен для вида МСЗ(П)" in e for e in errs)
+
+
+def test_type_5_6_repeat_required_checked_in_repeat_context():
+    job = _filled_job()
+    rec = job["groups"]["1"]["records"][0]
+    rec["fields"]["Решение_ТипДокумента"] = "6"
+    rec["repeats"] = {"3.11.3.3": []}
+    schema = ecp.load_schema()
+    errs = ecp.validate_job(job, schema)[0]["errors"]
+    assert any(
+        "Для типа 6 не заполнено" in e
+        and "Решение_СведенияОПриостПрекращ_ПричинаПрекращПриост" in e
+        for e in errs
+    )
+    # размещение в полях верхнего уровня не считается валидным
+    rec["fields"]["Решение_СведенияОПриостПрекращ_ПричинаПрекращПриост"] = "1"
+    errs = ecp.validate_job(job, schema)[0]["errors"]
+    assert any(
+        "Для типа 6 не заполнено" in e
+        and "Решение_СведенияОПриостПрекращ_ПричинаПрекращПриост" in e
+        for e in errs
+    )
+    # корректное размещение в повторе — ложной ошибки нет
+    rec["fields"].pop("Решение_СведенияОПриостПрекращ_ПричинаПрекращПриост", None)
+    rec["repeats"]["3.11.3.3"] = [
+        {"Решение_СведенияОПриостПрекращ_ПричинаПрекращПриост": "1"}
+    ]
+    errs = ecp.validate_job(job, schema)[0]["errors"]
+    assert not any(
+        "Для типа 6 не заполнено" in e
+        and "Решение_СведенияОПриостПрекращ_ПричинаПрекращПриост" in e
+        for e in errs
+    )
+
+
+def test_calendar_dates_rejected_everywhere():
+    assert ecp.parse_date("2025-02-30") == ""
+    assert ecp.parse_date("2025-13-40") == ""
+    assert ecp.parse_date("2024-02-29") == "2024-02-29"
+    assert ecp.parse_date("2025-02-29") == ""
+    assert ecp.parse_datetime("2025-02-30 25:99") == ""
+    assert ecp.parse_datetime("18.08.2025 19:16") == "2025-08-18T19:16:00"
+
+
+def test_csv_export_matches_official_primer_formats():
+    job = _filled_job()
+    data, meta = ecp.build_export(job, now=datetime(2025, 12, 18, 12, 0, 0))
+    assert data.startswith(b"\xef\xbb\xbf")
+    table = list(csv.reader(io.StringIO(data.decode("utf-8-sig")), delimiter=";"))
+    columns = table[0]
+    recrow = {columns[i]: v for i, v in enumerate(table[2]) if v}
+    assert recrow["Решение_РеквизитыРешения_ДатаРешения"] == "22.09.2016 0:00"
+    assert (
+        recrow["Решение_РеквизитыРешения_ТехническиеДатаВремя"]
+        == "16.12.2025 17:29"
+    )
+    assert recrow["Решение_СведенияОНазначении_ПризнакИсторическихДанных"] == "ИСТИНА"
+    prow = {columns[i]: v for i, v in enumerate(table[3]) if v}
+    assert prow["Решение_СведенияОНазначении_ПериодыНазначения_ДатаС"] == "01.01.2025 0:00"
+    assert prow["Решение_СведенияОНазначении_ПериодыНазначения_ДатаПо"] == "31.12.2025 0:00"
+
+
+def test_corrupted_store_raises_instead_of_empty():
+    p = Path(tempfile.mkdtemp()) / "broken.json"
+    p.write_text("{не json", encoding="utf-8")
+    with pytest.raises(storage.StoreCorruptedError):
+        ecp.load_store(p)
+    assert p.read_text(encoding="utf-8") == "{не json"
+
+
+def test_kmsz_cache_invalidated_after_classifier_change():
+    old_raw = classifiers.RAW_DIR
+    classifiers.RAW_DIR = Path(tempfile.mkdtemp(prefix="classifiers-test2-")) / "raw"
+    try:
+        before = kmsz_rules.allowed_map("120009")
+        raw = "Code;Name\n1;НоваяФорма\n2;Другая\n".encode("cp1251")
+        classifiers.save_raw("ReferenceFormService", raw)
+        after = kmsz_rules.allowed_map("120009")
+        assert before != after
+    finally:
+        classifiers.RAW_DIR = old_raw
+        kmsz_rules.reset_cache()
+
+
+def test_save_raw_rejects_broken_classifier():
+    old_raw = classifiers.RAW_DIR
+    classifiers.RAW_DIR = Path(tempfile.mkdtemp(prefix="classifiers-test3-")) / "raw"
+    try:
+        with pytest.raises(ValueError):
+            classifiers.save_raw("ReferenceFormService", b"\xff\xfe garbage")
+        with pytest.raises(ValueError):
+            classifiers.save_raw("ReferenceFormService", "Code;Name\n".encode("utf-8"))
+    finally:
+        classifiers.RAW_DIR = old_raw
+        kmsz_rules.reset_cache()
+
+
+def test_repeat_save_drops_deleted_rows():
+    from werkzeug.datastructures import MultiDict
+
+    old = {
+        "3.11.1.6": [
+            {"occ_id": "a1", "Решение_СведенияОНазначении_ПериодыНазначения_СуммаКоличество": "10"},
+            {"occ_id": "b2", "Решение_СведенияОНазначении_ПериодыНазначения_СуммаКоличество": "20"},
+        ]
+    }
+    form = MultiDict(
+        [
+            ("r__3.11.1.6__1__occ_id", "b2"),
+            ("r__3.11.1.6__1__Решение_СведенияОНазначении_ПериодыНазначения_СуммаКоличество", "25"),
+        ]
+    )
+    new = webapp._apply_repeats_full(form, old)
+    rows = new["3.11.1.6"]
+    assert len(rows) == 1
+    assert rows[0]["Решение_СведенияОНазначении_ПериодыНазначения_СуммаКоличество"] == "25"
+    assert rows[0]["occ_id"] == "b2"
+
+
+def test_repeat_partial_save_preserves_hidden_rows():
+    from werkzeug.datastructures import MultiDict
+
+    old = {
+        "3.11.1.7": [
+            {"occ_id": "a1", "Решение_СведенияОНазначении_СвязанноеЛицо_СНИЛС": "111"},
+            {"occ_id": "b2", "Решение_СведенияОНазначении_СвязанноеЛицо_СНИЛС": "222"},
+        ]
+    }
+    form = MultiDict(
+        [
+            ("r__3.11.1.7__0__occ_id", "a1"),
+            ("r__3.11.1.7__0__Решение_СведенияОНазначении_СвязанноеЛицо_ДатаРождения", "1980-01-01"),
+        ]
+    )
+    new = webapp._apply_repeats_partial(form, old)
+    rows = new["3.11.1.7"]
+    assert len(rows) == 2
+    assert rows[0]["Решение_СведенияОНазначении_СвязанноеЛицо_СНИЛС"] == "111"
+    assert rows[0]["Решение_СведенияОНазначении_СвязанноеЛицо_ДатаРождения"] == "1980-01-01"
+    assert rows[1]["Решение_СведенияОНазначении_СвязанноеЛицо_СНИЛС"] == "222"
+
+
+def test_global_columns_do_not_destroy_local_values(monkeypatch, tmp_path):
+    webapp.ECP_STORE = tmp_path / "ecp_store.json"
+    monkeypatch.setenv("EGISSO2ECP_GLOBAL_STORE", str(tmp_path / "global_store.json"))
+    rows = ecp.read_source_rows(SAMPLE.encode("utf-8"))
+    store = ecp.empty_store()
+    ecp.merge_job(store, "x.csv", rows)
+    rec = next(iter(store["groups"]["1"]["records"]))
+    rec["fields"]["ПоставщикИнформации"] = "local-supplier"
+    ecp.save_store(store, webapp.ECP_STORE)
+    with webapp.app.test_request_context():
+        # глобальная настройка активна — показывается глобальное значение
+        webapp._save_global_store({"settings": {"ПоставщикИнформации": "global-supplier"}})
+        s2 = webapp._load_ecp_store()
+        rec2 = next(iter(s2["groups"]["1"]["records"]))
+        eff2 = ecp.effective_fields(rec2, s2["groups"]["1"])
+        assert eff2.get("ПоставщикИнформации") == "global-supplier"
+        webapp._save_ecp_store(s2)
+        # глобальная настройка снята — локальное значение не потеряно
+        webapp._save_global_store({"settings": {}})
+        s3 = webapp._load_ecp_store()
+        rec3 = next(iter(s3["groups"]["1"]["records"]))
+        eff3 = ecp.effective_fields(rec3, s3["groups"]["1"])
+        assert eff3.get("ПоставщикИнформации") == "local-supplier"

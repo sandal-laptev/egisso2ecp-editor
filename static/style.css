@@ -1068,4 +1068,37 @@ body.embed-mode .export-backdrop { display: none !important; }
 :root[data-theme="dark"] .theme-moon { display: none; }
 :root[data-theme="dark"] .theme-sun { display: block; }
 .sidebar-collapsed .sidebar-theme { flex: 0 0 30px; }
-\n/* Страница входа */\n.login-body {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  min-height: 100vh;\n  margin: 0;\n  background: var(--bg);\n}\n.login-card {\n  width: 100%;\n  max-width: 360px;\n  padding: 28px;\n  border: 1px solid var(--line);\n  border-radius: 12px;\n  background: #fff;\n  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);\n}\n.login-card h1 { font-size: 1.25rem; margin: 0 0 4px; }\n.login-card .muted { margin: 0 0 16px; }\n.login-card form label { display: block; margin-bottom: 12px; }\n.login-card input { width: 100%; box-sizing: border-box; }\n
+
+/* Страница входа */
+.login-body {
+  min-height: 100vh;
+  margin: 0;
+  padding: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  color: var(--text);
+}
+.login-card {
+  width: 100%;
+  max-width: 380px;
+  padding: 28px 30px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 12px 40px rgba(20, 40, 80, .10);
+}
+.login-card h1 { font-size: 22px; margin: 0 0 4px; }
+.login-card .muted { margin: 0 0 18px; }
+.login-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.login-form input { width: 100%; box-sizing: border-box; }
+.login-form button { width: 100%; margin-top: 4px; }
+.login-card .alert { margin: 0 0 14px; }

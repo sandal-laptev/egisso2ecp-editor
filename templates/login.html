@@ -4,15 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Вход — egisso2ecp-editor</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script>try{if(localStorage.getItem('egisso_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
+  <meta name="theme-color" content="#2563eb">
+  <link rel="manifest" href="{{ url_for('pwa_manifest') }}">
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='icons/icon-192.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="login-body">
   <main class="login-card">
     <h1>egisso2ecp-editor</h1>
     <p class="muted">Вход в редактор решений МСЗ(П)</p>
-    {% if error %}<div class="alert err compact">{{ error }}</div>{% endif %}
-    <form class="form-block" method="post" action="{{ url_for('login_do') }}">
+    {% if error %}<div class="alert error compact">{{ error }}</div>{% endif %}
+    <form class="login-form" method="post" action="{{ url_for('login_do') }}">
       <label>
         <span>Пользователь</span>
         <input type="text" name="username" autocomplete="username" required autofocus>
